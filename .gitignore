@@ -1,0 +1,5 @@
+privateNotes.txt
+.env
+/certificates/*
+ca.pem
+venv/
