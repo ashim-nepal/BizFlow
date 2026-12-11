@@ -1,14 +1,12 @@
-import { useEffect, useState } from 'react'
-import heroImg from './assets/hero.png'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
+﻿import { useEffect, useState } from 'react'
+import { env } from './config/env'
 import './App.css'
 
 function App() {
   const [status, setStatus] = useState("Checking backend...");
 
   useEffect(() => {
-    fetch(`${import.meta.env.VITE_API_URL}/health`)
+    fetch(`${env.apiUrl}/health`)
       .then((response) => {
         if (!response.ok) {
           throw new Error("Backend request failed");
@@ -26,11 +24,12 @@ function App() {
 
   return (
      <main style={{ padding: "40px", fontFamily: "Arial" }}>
-      <h1>BizFlow</h1>
+      <h1>{env.appName}</h1>
       <p>Business management, simplified.</p>
 
       <h2>Backend Connection</h2>
       <p>{status}</p>
+      {env.demoMode && <p>Demo mode is enabled.</p>}
     </main>
   )
 }

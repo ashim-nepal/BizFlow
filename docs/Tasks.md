@@ -1,0 +1,246 @@
+﻿# BizFlow — Development Tasks
+
+> Master task list for completing the BizFlow MVP as defined in
+> [`../README.md`](../README.md), [`MASTER_WORKFLOW.md`](MASTER_WORKFLOW.md),
+> and [`DEMO_ACCOUNTS.md`](DEMO_ACCOUNTS.md).
+>
+> **ID scheme:** `T-1xx` Foundation/DB, `T-2xx` Backend core & domain APIs,
+> `T-3xx` Frontend, `T-4xx` Testing/QA/hardening/release.
+> **Status tracking:** see [`TaskStatus.md`](TaskStatus.md).
+> **Rule:** a task is done only when implemented, verified (test or manual
+> evidence), and security/tenant rules are respected.
+
+## How to use
+
+- Work in dependency order inside each phase; phases overlap where noted.
+- Keep each task small enough for one focused session/commit.
+- Any schema change requires an Alembic migration (never manual prod drift).
+- Every protected endpoint must enforce session + org scope + role + object
+  ownership (README §10).
+- Demo code stays isolated (`backend/app/modules/demo/`, `frontend/src/features/demo/`,
+  `frontend/src/marketing/`) per the removal playbook.
+
+---
+
+## Phase 1 — Foundation, Configuration, and Database (T-100–T-149)
+
+### 1.1 Repository & environment
+
+- [x] **T-100** Create/confirm mono-repo structure (`backend/`, `frontend/`, `docs/`, `screenshots/`); keep `.gitignore` covering `.env`, venv, node_modules, build artifacts, certs/secrets.
+- [x] **T-101** Add root/project `.env.example` files (backend + frontend) with all required vars (`APP_ENV`, `DATABASE_URL`, `SECRET_KEY`, `FRONTEND_URL`, `CORS_ORIGINS`, session/cookie settings, `DEMO_*`, `SUPERADMIN_*`, `SELF_SIGNUP_MODE`, `REDIS_URL`); commit examples only.
+- [x] **T-102** Remove/rotate committed secrets (`privateNotes.txt` DB URL, any real `.env` values); add `privateNotes.txt`/cert handling policy to `.gitignore` and document secret rotation.
+- [x] **T-103** Backend config module (`app/core/config.py`) using pydantic-settings; validate required env vars at startup; separate dev/prod defaults.
+- [x] **T-104** Frontend env config (`VITE_API_URL`, `VITE_DEMO_MODE`, app name) and typed config helper.
+- [x] **T-105** Pin backend dependencies (`requirements.txt` / `pyproject`) including FastAPI, uvicorn, SQLAlchemy, Alembic, psycopg, pydantic-settings, argon2-cffi/passlib[argon2], python-multipart, httpx/pytest, reportlab, slowapi/limiter (or chosen rate-limit lib), email-validator.
+- [x] **T-106** Pin frontend dependencies (React, Router, TanStack Query, RHF, Zod, Tailwind, Recharts, Lucide, axios/fetch wrapper) and verify build scripts.
+- [ ] **T-107** Docker/dev compose (optional but recommended): PostgreSQL + backend + frontend + Redis (for rate limits) with healthchecks.
+
+### 1.2 Database & migrations
+
+- [ ] **T-110** Finalize PostgreSQL connection layer (`app/core/database.py`): engine, SessionLocal, `get_db` dependency, connection pooling, UTC timezone handling.
+- [ ] **T-111** Initialize Alembic (`alembic init`), wire `env.py` to app metadata and `DATABASE_URL`, configure migration naming convention.
+- [ ] **T-112** Design and create `users` table/model: id (UUID), email (unique, normalized), full_name, password_hash, platform_role (`superadmin|admin|user`), is_demo, demo_type, expires_at, is_active, created_by, deactivated_at, timestamps (UTC).
+- [ ] **T-113** Design and create `organizations` table/model: id, name, slug (unique), is_demo, created_by, timestamps, soft-delete/archive fields as needed.
+- [ ] **T-114** Design and create `memberships` table/model: id, organization_id FK, user_id FK, role (`owner|admin|member`), status, invited_by, timestamps; unique `(organization_id, user_id)`; indexes.
+- [ ] **T-115** Design and create `sessions` table/model: id, user_id FK, token_hash (unique), created_at, expires_at, revoked_at, last_used_at, ip/user_agent (minimal).
+- [ ] **T-116** Design and create `invitations` table/model: id, organization_id FK, email, role, token_hash, invited_by, expires_at, accepted_at, revoked_at, timestamps.
+- [ ] **T-117** Design and create `customers` table/model: id, organization_id FK, name, email, phone, company, notes, status/archived_at, created_by, timestamps; org-scoped indexes.
+- [ ] **T-118** Design and create `projects` table/model: id, organization_id FK, customer_id FK (same-org), name, description, status, start_date, due_date, created_by, archived_at, timestamps.
+- [ ] **T-119** Design and create `tasks` table/model: id, organization_id FK, project_id FK (same-org), assignee_id FK nullable (same-org member), title, description, status, priority, due_date, completed_at, created_by, timestamps.
+- [ ] **T-120** Design and create `invoices` table/model: id, organization_id FK, customer_id FK (same-org), invoice_number (unique per org), issue_date, due_date, status, currency, subtotal, total, notes, created_by, timestamps.
+- [ ] **T-121** Design and create `invoice_items` table/model: id, invoice_id FK, organization_id FK, description, quantity, unit_price (NUMERIC), line_total (NUMERIC), sort_order.
+- [ ] **T-122** Design and create `audit_logs` table/model: id, organization_id FK nullable (platform events), actor_user_id FK nullable, action, target_type, target_id, metadata JSON (safe only), created_at (UTC); append-only.
+- [ ] **T-123** Design and create `export_jobs` table/model: id, organization_id FK nullable, requested_by FK, scope (`user|organization`), status, file_path/storage_key, expires_at, created_at, completed_at.
+- [ ] **T-124** Add composite/tenant-safety constraints where practical (e.g., project.customer same org, task.project same org, task.assignee same org) via FK strategy or service-level invariant checks + DB constraints.
+- [ ] **T-125** Add indexes for hot paths: users(email), users(is_demo,expires_at) partial, sessions(token_hash,expires_at), memberships(org,user), customers(org,name), projects(org,status), tasks(org,status,due_date,assignee_id), invoices(org,status,invoice_number).
+- [ ] **T-126** Generate and review initial Alembic migration; apply on clean DB; verify downgrade/upgrade path.
+- [ ] **T-127** Add seed/CLI command `python -m app.cli seed-superadmin` (idempotent, reads SUPERADMIN_* env).
+
+---
+
+## Phase 2 — Backend Core, Auth, RBAC, and Platform (T-200–T-279)
+
+### 2.1 Core backend plumbing
+
+- [ ] **T-200** App factory/main wiring: routers v1 prefix `/api/v1`, exception handlers, CORS from config, request ID/logging middleware (no secrets).
+- [ ] **T-201** Standard error schema and handlers (validation 422, auth 401, forbidden 403, not found 404, conflict 409, rate limit 429, 500 safe message).
+- [ ] **T-202** Pydantic base schemas/config (from_attributes, strict input models, explicit response models, no password/token/hash exposure).
+- [ ] **T-203** Security utilities: Argon2id hash/verify, secure random token generator, SHA-256 token hashing, constant-time comparisons where relevant.
+- [ ] **T-204** Session service: create session (raw token -> hashed DB row + cookie), validate session, revoke session, revoke all user sessions, expiry handling.
+- [ ] **T-205** Auth dependencies: `get_current_user` (session cookie -> user), reject expired/revoked sessions, lazy demo-expiry enforcement hook.
+- [ ] **T-206** Organization context dependency: resolve active org (membership-verified), reject missing/invalid membership.
+- [ ] **T-207** Authorization dependencies/helpers: `require_roles(...)`, `require_superadmin`, owner/admin/member policy checks, final-owner protection.
+- [ ] **T-208** Audit service helper: write structured audit events (action, actor, org, target, safe metadata) used by all mutating flows.
+- [ ] **T-209** Rate limiting setup (login/register/recovery/invitations/demo-create/sensitive ops) with Redis-ready backend and local fallback.
+- [ ] **T-210** CSRF protection for cookie-authenticated state-changing requests (token strategy + origin checks) and frontend integration contract.
+
+### 2.2 Authentication & account lifecycle
+
+- [ ] **T-211** `POST /auth/register` (mode-aware: demo-mode behavior per spec / normal invite-open per SELF_SIGNUP_MODE), validate input, hash password, create user, audit.
+- [ ] **T-212** `POST /auth/login` (email+password), verify Argon2id, issue session cookie, rotate on login, audit; safe errors.
+- [ ] **T-213** `POST /auth/logout` revoke current session and clear cookie.
+- [ ] **T-214** `GET /auth/me` return current user profile + platform_role + is_demo/demo_type/expires_at + active org context summary.
+- [ ] **T-215** `GET /auth/sessions` list current user's active sessions; `DELETE /auth/sessions/{id}` revoke one session (owner-only).
+- [ ] **T-216** Password recovery request endpoint (rate-limited, generic response) issuing short-lived single-use hashed token.
+- [ ] **T-217** Password reset confirm endpoint (token verify, set new hash, revoke sessions/tokens appropriately, audit).
+- [ ] **T-218** Password change endpoint (authenticated, current-password check, rotate sessions).
+
+### 2.3 Superadmin & provisioning (permanent chain)
+
+- [ ] **T-220** Superadmin guard + `/api/v1/admin` router.
+- [ ] **T-221** `POST /admin/admins` create platform admin (permanent), temp password/copy-ready response, audit `ADMIN_CREATED`.
+- [ ] **T-222** `GET /admin/admins` list admins (status, created, last login metadata).
+- [ ] **T-223** `PATCH /admin/admins/{id}` activate/deactivate; deactivation revokes sessions; audit.
+- [ ] **T-224** Admin reset-password endpoint/action (superadmin only) with session revocation.
+- [ ] **T-225** `GET /admin/stats` platform counters (users, orgs, active demos, expired-unswept demos).
+- [ ] **T-226** `GET /admin/demo-config` effective demo settings; (stretch) runtime toggle endpoint with safe persistence.
+- [ ] **T-227** Admin/superadmin provision-user flow: create permanent user in org (or invite) with `created_by` linkage; audit `USER_PROVISIONED`.
+
+### 2.4 Demo system (removable module)
+
+- [ ] **T-230** `app/modules/demo/` package: config guard, router, service, schemas, seeding module.
+- [ ] **T-231** `POST /auth/demo` (flag-gated, rate-limited) create demo user + demo org + membership + seeded sample data + session; return expiry.
+- [ ] **T-232** Demo seeding data set (realistic but synthetic) for demo_admin and demo_user flavors.
+- [ ] **T-233** Lazy demo-expiry check in auth dependency (expired -> revoke/purge -> `401 DEMO_EXPIRED`).
+- [ ] **T-234** Background sweeper task (lifespan asyncio, 5-min interval) + shared `purge_expired_demos()` service (cascade hard-delete demo org data).
+- [ ] **T-235** Internal/CLI purge trigger (`python -m app.cli purge-demo`, optional protected endpoint) for cron environments.
+- [ ] **T-236** Audit events `DEMO_ACCOUNT_CREATED` / `DEMO_ACCOUNT_PURGED` with safe metadata (no secrets/PII).
+
+### 2.5 Organizations, members, invitations
+
+- [ ] **T-240** `POST /organizations` create organization; creator becomes owner membership; audit.
+- [ ] **T-241** `GET /organizations/current` and org switching rules (only verified memberships).
+- [ ] **T-242** `GET /members` list org members (role, status, user info) scoped to current org.
+- [ ] **T-243** Membership role update endpoint with policy checks and final-owner protection.
+- [ ] **T-244** `POST /invitations` create hashed, expiring, single-use invitation; rate-limit; audit.
+- [ ] **T-245** `POST /invitations/accept` validate token (not expired/used/revoked), create/attach membership, mark used; audit.
+- [ ] **T-246** Invitation list/revoke/resend flows (owner/admin only).
+
+### 2.6 Domain APIs (tenant-scoped)
+
+- [ ] **T-250** Customers API: list (search/filter/paginate), create, get, patch, archive; org-scoped; audit create/archive.
+- [ ] **T-251** Projects API: list/filter/paginate, create, get, patch/archive; customer same-org validation; audit.
+- [ ] **T-252** Tasks API: list/filter (status/assignee/priority/due/overdue), create, get, patch/status update; project+assignee same-org validation; audit.
+- [ ] **T-253** Dashboard summary API: real DB aggregates (active projects, open/overdue tasks, customers, pending/unpaid invoices, due soon, project status distribution, recent activity) all org-scoped.
+- [ ] **T-254** Invoices API: list/create/get/update status; line items; backend Decimal totals; unique invoice number per org; same-org customer validation; audit.
+- [ ] **T-255** Invoice PDF generation/download endpoint (ReportLab) with authz + org scope + safe content-type/filename.
+- [ ] **T-256** Activity API: paginated org-scoped audit log feed with safe filters.
+- [ ] **T-257** Privacy export API: request/produce user- or org-scoped export (authorized), protected file access, expiry/retention metadata, audit.
+- [ ] **T-258** Privacy deletion request API: confirm, revoke sessions, handle ownership constraints, soft-delete/anonymize or purge demo data, audit.
+
+### 2.7 Cross-cutting backend hardening
+
+- [ ] **T-260** Input validation & mass-assignment protection across all schemas/endpoints.
+- [ ] **T-261** Ensure all tenant-owned queries include verified `organization_id`; add repository/helpers to prevent ID-only fetches.
+- [ ] **T-262** Pagination defaults/max limits for all list endpoints.
+- [ ] **T-263** Security headers middleware (CSP-compatible baseline, X-Content-Type-Options, frame/refs policies as appropriate).
+- [ ] **T-264** Logging/audit redaction review (no passwords, tokens, secrets, raw DB errors).
+- [ ] **T-265** File/storage handling for exports/PDFs (private path, no guessable public URLs, cleanup policy).
+
+---
+
+## Phase 3 — Frontend (T-300–T-379)
+
+### 3.1 App shell & shared infrastructure
+
+- [ ] **T-300** Frontend project cleanup: remove Vite demo boilerplate, set app fonts/theme tokens, Tailwind setup, base layout styles.
+- [ ] **T-301** API client (`lib/api`) with base URL, credentials/cookies, JSON handling, 401/403/429/DEMO_EXPIRED handling, CSRF token/header plumbing.
+- [ ] **T-302** TanStack Query provider + query keys + mutation defaults/toast invalidation patterns.
+- [ ] **T-303** Router setup (public, auth, app-protected, superadmin-protected) with guards and redirects.
+- [ ] **T-304** Auth context/hooks (`useMe`, login/logout/register/demo actions) and protected route components.
+- [ ] **T-305** Shared UI kit: Button, Input, Select, Dialog/Modal, Table, Badge, Card, Skeleton, EmptyState, Toast, ConfirmDialog, Pagination.
+- [ ] **T-306** App layout: responsive sidebar/topbar, mobile nav, org/user menu, logout, demo countdown slot.
+- [ ] **T-307** Global UX states: loading, error boundary/page, 404, 403/unauthorized, demo-expired screen.
+
+### 3.2 Public & auth pages
+
+- [ ] **T-310** Landing page (single-page) per MASTER_WORKFLOW §7: nav, hero, social proof, features grid, how-it-works, security, testimonials, final CTA, footer; responsive + accessible.
+- [ ] **T-311** Landing CTA wiring: "Try as Demo Admin/User" -> demo API -> app redirect; hide when demo mode off.
+- [ ] **T-312** Login page: email/password form, validation, error states, demo quick-sign-in buttons (flag-gated), link to forgot/reset.
+- [ ] **T-313** Register/invite acceptance pages (mode-aware) with validation and safe error handling.
+- [ ] **T-314** Forgot-password and reset-password pages.
+
+### 3.3 Workspace pages
+
+- [ ] **T-320** Dashboard page: metric cards, charts, recent activity, due-soon/overdue widgets, empty states.
+- [ ] **T-321** Customers list page: table, search/filter/pagination, create/edit dialog, archive action.
+- [ ] **T-322** Customer detail page: profile, related projects/invoices, actions.
+- [ ] **T-323** Projects list/detail pages: filters, create/edit, archive, linked customer, status.
+- [ ] **T-324** Tasks page(s): list/board view, filters, create/edit, assignee/priority/due, overdue indicators, status updates.
+- [ ] **T-325** Invoices list/detail/create pages: line-item editor, totals preview (server authoritative), status actions, PDF download.
+- [ ] **T-326** Team page: members table, role management, invite form, pending invitations/revoke/resend.
+- [ ] **T-327** Activity page: paginated timeline/feed with filters.
+- [ ] **T-328** Settings pages: profile, organization, security (password + sessions), privacy (export/delete with confirmations).
+
+### 3.4 Admin & demo UX
+
+- [ ] **T-330** Superadmin console `/admin`: admins tab (list/create/deactivate/reset), stats tab, demo settings read-only tab.
+- [ ] **T-331** Demo countdown banner + `useDemoSession` hook; expiry redirect to friendly demo-ended screen with restart CTA.
+- [ ] **T-332** Frontend feature flags/guards for demo mode (`VITE_DEMO_MODE` + backend capability) so demo UI disappears cleanly when disabled.
+
+### 3.5 Frontend quality
+
+- [ ] **T-340** Form validation schemas (Zod) aligned with backend constraints.
+- [ ] **T-341** Accessibility pass: labels, focus, keyboard nav, dialog semantics, contrast, semantic headings.
+- [ ] **T-342** Responsive pass for landing + all core app pages (360/768/1280).
+- [ ] **T-343** Performance pass: code-split routes, optimize images/assets, avoid unnecessary re-renders.
+- [ ] **T-344** UX polish: consistent empty/loading/error states, toast messages, confirm destructive actions.
+
+---
+
+## Phase 4 — Testing, Security, Deployment, Docs (T-400–T-449)
+
+### 4.1 Automated tests
+
+- [ ] **T-400** Test infrastructure: pytest config, test DB settings, fixtures/factories, FastAPI test client, auth helpers.
+- [ ] **T-401** Auth tests: register/login/logout/me, password hashing, invalid creds, session cookie behavior.
+- [ ] **T-402** Session tests: expiry, revocation, list/revoke own sessions, unauthorized access.
+- [ ] **T-403** RBAC tests: owner/admin/member restrictions; final-owner protection.
+- [ ] **T-404** Tenant isolation tests (IDOR/BOLA): customers/projects/tasks/invoices/activity/export cannot cross orgs.
+- [ ] **T-405** Organization/membership/invitation tests: create org, invite, accept, expired/reused token, role changes.
+- [ ] **T-406** Customers/projects/tasks API tests: CRUD, validation, same-org linkage, overdue behavior.
+- [ ] **T-407** Invoice tests: Decimal totals, status transitions, numbering uniqueness, PDF authz.
+- [ ] **T-408** Dashboard/activity tests: org-scoped aggregates and feed correctness.
+- [ ] **T-409** Privacy tests: export scope enforcement, deletion flow, session revocation.
+- [ ] **T-410** Demo tests: create demo (both flavors), flag-off 404, expiry 401 DEMO_EXPIRED, sweeper purge cascade, rate limit, no platform-role escalation.
+- [ ] **T-411** Superadmin tests: non-superadmin 403 on all admin endpoints; provisioning creates permanent users.
+- [ ] **T-412** Rate-limit tests: login/recovery/invite/demo-create limits.
+
+### 4.2 Security & quality checks
+
+- [ ] **T-420** CSRF/origin/CORS verification for cookie auth flows.
+- [ ] **T-421** Secret/logging review (no secrets/tokens/password hashes in logs, responses, audit metadata).
+- [ ] **T-422** Dependency and static checks: `ruff`, `bandit`, `pip-audit`, `npm audit` (or documented exceptions), frontend lint/build.
+- [ ] **T-423** Migration/DB integrity review: constraints, indexes, downgrade safety notes.
+- [ ] **T-424** Manual security smoke test: IDOR attempts, role escalation, expired demo, revoked session, CSRF missing token.
+
+### 4.3 Deployment & release
+
+- [ ] **T-430** Production config hardening: HTTPS, secure cookies, CORS allowlist, secret manager/env, trusted proxy settings.
+- [ ] **T-431** Deployment setup (frontend host + backend host + managed Postgres + Redis optional) and env wiring.
+- [ ] **T-432** Backup/restore and export-retention notes; verify health checks.
+- [ ] **T-433** CI workflow: run backend tests/lint + frontend build/tests on PR.
+- [ ] **T-434** Release checklist run: README §22 + MASTER_WORKFLOW §14 DoD verified.
+- [ ] **T-435** Screenshots/demo script for portfolio (landing, login demo, dashboard, CRM flow, invoice PDF, admin console).
+
+### 4.4 Documentation
+
+- [ ] **T-440** Update README with actual setup/run commands, env vars, and implemented endpoints.
+- [ ] **T-441** Create/complete `docs/ARCHITECTURE.md` (actual module layout, request lifecycle, tenancy model).
+- [ ] **T-442** Create/complete `docs/SECURITY.md` (auth, sessions, CSRF, RBAC, tenant isolation, rate limits, demo isolation).
+- [ ] **T-443** Create/complete `docs/DATABASE.md` (ERD, constraints, indexes, migration workflow).
+- [ ] **T-444** Create/complete `docs/API.md` (endpoint catalog, auth requirements, request/response examples).
+- [ ] **T-445** Create/complete `docs/DEVELOPMENT.md` (local setup, test commands, coding conventions, troubleshooting).
+- [ ] **T-446** Keep `docs/Tasks.md` and `docs/TaskStatus.md` current as implementation progresses.
+
+---
+
+## Definition of task completion
+
+A task may be marked complete only when:
+
+1. Code/config is implemented (or doc delivered for doc tasks).
+2. Relevant tests pass, or a manual verification note is recorded.
+3. No tenant-isolation/security regression is introduced.
+4. Docs/status are updated.
+
