@@ -1,42 +1,44 @@
-
-import os
+﻿from collections.abc import Generator
 from pathlib import Path
 
-from dotenv import load_dotenv
-from sqlalchemy import URL, create_engine
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session, sessionmaker
 
-# Load environment variables from backend/.env
-BACKEND_DIR = Path(__file__).resolve().parents[2]
-load_dotenv(BACKEND_DIR / ".env")
+from app.core.config import settings
 
-# Load PostgreSQL credentials
-database_url = URL.create(
-    drivername="postgresql+psycopg",
-    username=os.environ["DB_USER"],
-    password=os.environ["DB_PASSWORD"],
-    host=os.environ["DB_HOST"],
-    port=int(os.environ["DB_PORT"]),
-    database=os.environ["DB_NAME"],
-)
 
-# Aiven CA certificate
-CA_CERT_PATH = BACKEND_DIR / "certificates" / "ca.pem"
+def _build_connect_args() -> dict:
+    args: dict = {}
+    sslmode = settings.db_sslmode
+    sslrootcert = settings.db_sslrootcert
+    if not sslrootcert:
+        default_cert = Path(__file__).resolve().parents[2] / "certificates" / "ca.pem"
+        if default_cert.is_file():
+            sslrootcert = str(default_cert)
+            if sslmode == "prefer":
+                sslmode = "verify-ca"
+    if sslmode:
+        args["sslmode"] = sslmode
+    if sslrootcert:
+        args["sslrootcert"] = sslrootcert
+    return args
 
-if not CA_CERT_PATH.is_file():
-    raise FileNotFoundError(
-        f"Aiven CA certificate not found: {CA_CERT_PATH}"
-    )
 
-# Create SQLAlchemy engine
 engine = create_engine(
-    database_url,
-    connect_args={
-        "sslmode": "verify-ca",
-        "sslrootcert": str(CA_CERT_PATH),
-    },
+    settings.sql_alchemy_database_url,
+    connect_args=_build_connect_args(),
     pool_pre_ping=True,
-    pool_size=2,
-    max_overflow=1,
+    pool_size=5,
+    max_overflow=5,
+    future=True,
 )
 
-print("BizFlow database engine initialized. ",database_url)
+SessionLocal = sessionmaker(bind=engine, autocommit=False, autoflush=False, class_=Session)
+
+
+def get_db() -> Generator[Session, None, None]:
+    db = SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
