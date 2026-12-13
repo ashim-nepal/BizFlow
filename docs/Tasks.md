@@ -62,50 +62,50 @@
 
 ### 2.1 Core backend plumbing
 
-- [ ] **T-200** App factory/main wiring: routers v1 prefix `/api/v1`, exception handlers, CORS from config, request ID/logging middleware (no secrets).
-- [ ] **T-201** Standard error schema and handlers (validation 422, auth 401, forbidden 403, not found 404, conflict 409, rate limit 429, 500 safe message).
-- [ ] **T-202** Pydantic base schemas/config (from_attributes, strict input models, explicit response models, no password/token/hash exposure).
-- [ ] **T-203** Security utilities: Argon2id hash/verify, secure random token generator, SHA-256 token hashing, constant-time comparisons where relevant.
-- [ ] **T-204** Session service: create session (raw token -> hashed DB row + cookie), validate session, revoke session, revoke all user sessions, expiry handling.
-- [ ] **T-205** Auth dependencies: `get_current_user` (session cookie -> user), reject expired/revoked sessions, lazy demo-expiry enforcement hook.
-- [ ] **T-206** Organization context dependency: resolve active org (membership-verified), reject missing/invalid membership.
-- [ ] **T-207** Authorization dependencies/helpers: `require_roles(...)`, `require_superadmin`, owner/admin/member policy checks, final-owner protection.
-- [ ] **T-208** Audit service helper: write structured audit events (action, actor, org, target, safe metadata) used by all mutating flows.
-- [ ] **T-209** Rate limiting setup (login/register/recovery/invitations/demo-create/sensitive ops) with Redis-ready backend and local fallback.
-- [ ] **T-210** CSRF protection for cookie-authenticated state-changing requests (token strategy + origin checks) and frontend integration contract.
+- [x] **T-200** App factory/main wiring: routers v1 prefix `/api/v1`, exception handlers, CORS from config, request ID/logging middleware (no secrets).
+- [x] **T-201** Standard error schema and handlers (validation 422, auth 401, forbidden 403, not found 404, conflict 409, rate limit 429, 500 safe message).
+- [x] **T-202** Pydantic base schemas/config (from_attributes, strict input models, explicit response models, no password/token/hash exposure).
+- [x] **T-203** Security utilities: Argon2id hash/verify, secure random token generator, SHA-256 token hashing, constant-time comparisons where relevant.
+- [x] **T-204** Session service: create session (raw token -> hashed DB row + cookie), validate session, revoke session, revoke all user sessions, expiry handling.
+- [x] **T-205** Auth dependencies: `get_current_user` (session cookie -> user), reject expired/revoked sessions, lazy demo-expiry enforcement hook.
+- [~] **T-206** Organization context dependency: resolve active org (membership-verified), reject missing/invalid membership.
+- [x] **T-207** Authorization dependencies/helpers: `require_roles(...)`, `require_superadmin`, owner/admin/member policy checks, final-owner protection.
+- [x] **T-208** Audit service helper: write structured audit events (action, actor, org, target, safe metadata) used by all mutating flows.
+- [x] **T-209** Rate limiting setup (login/register/recovery/invitations/demo-create/sensitive ops) with Redis-ready backend and local fallback.
+- [x] **T-210** CSRF protection for cookie-authenticated state-changing requests (token strategy + origin checks) and frontend integration contract.
 
 ### 2.2 Authentication & account lifecycle
 
-- [ ] **T-211** `POST /auth/register` (mode-aware: demo-mode behavior per spec / normal invite-open per SELF_SIGNUP_MODE), validate input, hash password, create user, audit.
-- [ ] **T-212** `POST /auth/login` (email+password), verify Argon2id, issue session cookie, rotate on login, audit; safe errors.
-- [ ] **T-213** `POST /auth/logout` revoke current session and clear cookie.
-- [ ] **T-214** `GET /auth/me` return current user profile + platform_role + is_demo/demo_type/expires_at + active org context summary.
-- [ ] **T-215** `GET /auth/sessions` list current user's active sessions; `DELETE /auth/sessions/{id}` revoke one session (owner-only).
-- [ ] **T-216** Password recovery request endpoint (rate-limited, generic response) issuing short-lived single-use hashed token.
-- [ ] **T-217** Password reset confirm endpoint (token verify, set new hash, revoke sessions/tokens appropriately, audit).
-- [ ] **T-218** Password change endpoint (authenticated, current-password check, rotate sessions).
+- [x] **T-211** `POST /auth/register` (mode-aware: demo-mode behavior per spec / normal invite-open per SELF_SIGNUP_MODE), validate input, hash password, create user, audit.
+- [x] **T-212** `POST /auth/login` (email+password), verify Argon2id, issue session cookie, rotate on login, audit; safe errors.
+- [x] **T-213** `POST /auth/logout` revoke current session and clear cookie.
+- [x] **T-214** `GET /auth/me` return current user profile + platform_role + is_demo/demo_type/expires_at + active org context summary.
+- [x] **T-215** `GET /auth/sessions` list current user's active sessions; `DELETE /auth/sessions/{id}` revoke one session (owner-only).
+- [x] **T-216** Password recovery request endpoint (rate-limited, generic response) issuing short-lived single-use hashed token.
+- [x] **T-217** Password reset confirm endpoint (token verify, set new hash, revoke sessions/tokens appropriately, audit).
+- [x] **T-218** Password change endpoint (authenticated, current-password check, rotate sessions).
 
 ### 2.3 Superadmin & provisioning (permanent chain)
 
-- [ ] **T-220** Superadmin guard + `/api/v1/admin` router.
-- [ ] **T-221** `POST /admin/admins` create platform admin (permanent), temp password/copy-ready response, audit `ADMIN_CREATED`.
-- [ ] **T-222** `GET /admin/admins` list admins (status, created, last login metadata).
-- [ ] **T-223** `PATCH /admin/admins/{id}` activate/deactivate; deactivation revokes sessions; audit.
-- [ ] **T-224** Admin reset-password endpoint/action (superadmin only) with session revocation.
-- [ ] **T-225** `GET /admin/stats` platform counters (users, orgs, active demos, expired-unswept demos).
-- [ ] **T-226** `GET /admin/demo-config` effective demo settings; (stretch) runtime toggle endpoint with safe persistence.
-- [ ] **T-227** Admin/superadmin provision-user flow: create permanent user in org (or invite) with `created_by` linkage; audit `USER_PROVISIONED`.
+- [x] **T-220** Superadmin guard + `/api/v1/admin` router.
+- [x] **T-221** `POST /admin/admins` create platform admin (permanent), temp password/copy-ready response, audit `ADMIN_CREATED`.
+- [x] **T-222** `GET /admin/admins` list admins (status, created, last login metadata).
+- [x] **T-223** `PATCH /admin/admins/{id}` activate/deactivate; deactivation revokes sessions; audit.
+- [x] **T-224** Admin reset-password endpoint/action (superadmin only) with session revocation.
+- [x] **T-225** `GET /admin/stats` platform counters (users, orgs, active demos, expired-unswept demos).
+- [x] **T-226** `GET /admin/demo-config` effective demo settings; (stretch) runtime toggle endpoint with safe persistence.
+- [x] **T-227** Admin/superadmin provision-user flow: create permanent user in org (or invite) with `created_by` linkage; audit `USER_PROVISIONED`.
 
 ### 2.4 Demo system (removable module)
 
-- [ ] **T-230** `app/modules/demo/` package: config guard, router, service, schemas (no seeding module — showcase data is frontend fixtures per `DEMO_ACCOUNTS.md` §4).
-- [ ] **T-231** `POST /auth/demo` (flag-gated, rate-limited) create demo user + demo org + membership + session only (≈4 rows, **no DB seed data**); enforce `DEMO_MAX_ACTIVE=50` slot cap under advisory lock (503 `DEMO_SLOTS_FULL` + `Retry-After`); cookie Max-Age capped to `expires_at`; return expiry.
-- [ ] **T-232** Frontend demo fixture data sets (`frontend/src/features/demo/fixtures/demo_admin.json` / `demo_user.json`) — realistic but synthetic; loaded client-side on demo start, **never sent to or stored in the DB**.
-- [ ] **T-233** Lazy demo-expiry check in auth dependency (expired -> revoke/purge -> `401 DEMO_EXPIRED`).
-- [ ] **T-234** Background sweeper task (lifespan asyncio, **10-min interval**) + shared `purge_expired_demos()` service — set-based batch delete (sessions → memberships → demo orgs → users), no row-by-row loop.
-- [ ] **T-235** Internal/CLI purge trigger (`python -m app.cli purge-demo`, optional protected endpoint) for cron environments.
-- [ ] **T-236** Audit events `DEMO_ACCOUNT_CREATED` / `DEMO_ACCOUNT_PURGED` with safe metadata (no secrets/PII).
-- [ ] **T-237** `GET /auth/demo-config` public-lite endpoint (`enabled`, `ttl_minutes`, `max_active`, `slots_free`, `retry_after_seconds`) with 30s in-process cache; landing/login use it to disable demo buttons when all 50 slots are taken.
+- [x] **T-230** `app/modules/demo/` package: config guard, router, service, schemas (no seeding module — showcase data is frontend fixtures per `DEMO_ACCOUNTS.md` §4).
+- [x] **T-231** `POST /auth/demo` (flag-gated, rate-limited) create demo user + demo org + membership + session only (≈4 rows, **no DB seed data**); enforce `DEMO_MAX_ACTIVE=50` slot cap under advisory lock (503 `DEMO_SLOTS_FULL` + `Retry-After`); cookie Max-Age capped to `expires_at`; return expiry.
+- [x] **T-232** Frontend demo fixture data sets (`frontend/src/features/demo/fixtures/demo_admin.json` / `demo_user.json`) — realistic but synthetic; loaded client-side on demo start, **never sent to or stored in the DB**.
+- [x] **T-233** Lazy demo-expiry check in auth dependency (expired -> revoke/purge -> `401 DEMO_EXPIRED`).
+- [x] **T-234** Background sweeper task (lifespan asyncio, **10-min interval**) + shared `purge_expired_demos()` service — set-based batch delete (sessions → memberships → demo orgs → users), no row-by-row loop.
+- [x] **T-235** Internal/CLI purge trigger (`python -m app.cli purge-demo`, optional protected endpoint) for cron environments.
+- [x] **T-236** Audit events `DEMO_ACCOUNT_CREATED` / `DEMO_ACCOUNT_PURGED` with safe metadata (no secrets/PII).
+- [x] **T-237** `GET /auth/demo-config` public-lite endpoint (`enabled`, `ttl_minutes`, `max_active`, `slots_free`, `retry_after_seconds`) with 30s in-process cache; landing/login use it to disable demo buttons when all 50 slots are taken.
 
 ### 2.5 Organizations, members, invitations
 
@@ -144,22 +144,22 @@
 
 ### 3.1 App shell & shared infrastructure
 
-- [ ] **T-300** Frontend project cleanup: remove Vite demo boilerplate, set app fonts/theme tokens, Tailwind setup, base layout styles.
-- [ ] **T-301** API client (`lib/api`) with base URL, credentials/cookies, JSON handling, 401/403/429/DEMO_EXPIRED handling, CSRF token/header plumbing.
-- [ ] **T-302** TanStack Query provider + query keys + mutation defaults/toast invalidation patterns.
-- [ ] **T-303** Router setup (public, auth, app-protected, superadmin-protected) with guards and redirects.
-- [ ] **T-304** Auth context/hooks (`useMe`, login/logout/register/demo actions) and protected route components.
-- [ ] **T-305** Shared UI kit: Button, Input, Select, Dialog/Modal, Table, Badge, Card, Skeleton, EmptyState, Toast, ConfirmDialog, Pagination.
-- [ ] **T-306** App layout: responsive sidebar/topbar, mobile nav, org/user menu, logout, demo countdown slot.
-- [ ] **T-307** Global UX states: loading, error boundary/page, 404, 403/unauthorized, demo-expired screen.
+- [x] **T-300** Frontend project cleanup: remove Vite demo boilerplate, set app fonts/theme tokens, Tailwind setup, base layout styles.
+- [x] **T-301** API client (`lib/api`) with base URL, credentials/cookies, JSON handling, 401/403/429/DEMO_EXPIRED handling, CSRF token/header plumbing.
+- [x] **T-302** TanStack Query provider + query keys + mutation defaults/toast invalidation patterns.
+- [x] **T-303** Router setup (public, auth, app-protected, superadmin-protected) with guards and redirects.
+- [x] **T-304** Auth context/hooks (`useMe`, login/logout/register/demo actions) and protected route components.
+- [~] **T-305** Shared UI kit: Button, Input, Select, Dialog/Modal, Table, Badge, Card, Skeleton, EmptyState, Toast, ConfirmDialog, Pagination.
+- [~] **T-306** App layout: responsive sidebar/topbar, mobile nav, org/user menu, logout, demo countdown slot.
+- [x] **T-307** Global UX states: loading, error boundary/page, 404, 403/unauthorized, demo-expired screen.
 
 ### 3.2 Public & auth pages
 
 - [ ] **T-310** Landing page (single-page) per MASTER_WORKFLOW §7: nav, hero, social proof, features grid, how-it-works, security, testimonials, final CTA, footer; responsive + accessible.
 - [ ] **T-311** Landing CTA wiring: "Try as Demo Admin/User" -> demo API -> app redirect; hide when demo mode off; disabled state "All 50 demo spots are taken — free in ~X min" when `demo-config.slots_free=false` (re-check every 30–60s).
-- [ ] **T-312** Login page: email/password form, validation, error states, demo quick-sign-in buttons (flag-gated), link to forgot/reset.
-- [ ] **T-313** Register/invite acceptance pages (mode-aware) with validation and safe error handling.
-- [ ] **T-314** Forgot-password and reset-password pages.
+- [x] **T-312** Login page: email/password form, validation, error states, demo quick-sign-in buttons (flag-gated), link to forgot/reset.
+- [~] **T-313** Register/invite acceptance pages (mode-aware) with validation and safe error handling.
+- [x] **T-314** Forgot-password and reset-password pages.
 
 ### 3.3 Workspace pages
 
@@ -175,7 +175,7 @@
 
 ### 3.4 Admin & demo UX
 
-- [ ] **T-330** Superadmin console `/admin`: admins tab (list/create/deactivate/reset), stats tab, demo settings read-only tab.
+- [x] **T-330** Superadmin console `/admin`: admins tab (list/create/deactivate/reset), stats tab, demo settings read-only tab.
 - [ ] **T-331** Fixed-position demo countdown timer (top bar, `z-50`, app-shell offset via `--demo-banner-h` so it never overlaps content; amber ≤5min, red ≤1min) + `useDemoSession` hook; on expiry wipe browser demo storage and redirect to friendly demo-ended screen with restart CTA.
 - [ ] **T-332** Frontend feature flags/guards for demo mode (`VITE_DEMO_MODE` + backend capability) so demo UI disappears cleanly when disabled.
 - [ ] **T-333** Demo data layer: `demoStorage.ts` (namespaced `bizflow:demo:<orgId>` localStorage/IndexedDB, size caps 1MB JSON / 2MB file / 10MB total, quota fallback, wipe helpers) + `DemoDataProvider` that swaps the API data layer only when `me.is_demo`; fixture load on demo start.
@@ -206,11 +206,11 @@
 - [ ] **T-409** Privacy tests: export scope enforcement, deletion flow, session revocation.
 - [ ] **T-410** Demo tests: create demo (both flavors, ~4 DB rows, zero showcase rows), flag-off 404, expiry 401 DEMO_EXPIRED, sweeper batch purge, 50-slot cap (51st → 503 + Retry-After, slot frees after TTL), rate limit, demo-config cache, no platform-role escalation.
 - [ ] **T-411** Superadmin tests: non-superadmin 403 on all admin endpoints; provisioning creates permanent users.
-- [ ] **T-412** Rate-limit tests: login/recovery/invite/demo-create limits.
+- [~] **T-412** Rate-limit tests: login/recovery/invite/demo-create limits.
 
 ### 4.2 Security & quality checks
 
-- [ ] **T-420** CSRF/origin/CORS verification for cookie auth flows.
+- [~] **T-420** CSRF/origin/CORS verification for cookie auth flows.
 - [ ] **T-421** Secret/logging review (no secrets/tokens/password hashes in logs, responses, audit metadata).
 - [ ] **T-422** Dependency and static checks: `ruff`, `bandit`, `pip-audit`, `npm audit` (or documented exceptions), frontend lint/build.
 - [ ] **T-423** Migration/DB integrity review: constraints, indexes, downgrade safety notes.
