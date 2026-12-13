@@ -56,7 +56,8 @@ Superadmin console (/admin)  — platform operator only
 Two audience modes coexist:
 
 - **Public visitors** — see the landing page, casually sign in, and get a
-  **demo account that deletes itself after 1 hour**.
+  **demo account that deletes itself after 40 minutes** (max **50
+  concurrent** demos; showcase data stays in the browser, never the DB).
 - **Permanent customers** — accounts created only through the
   **superadmin → admin → user** provisioning chain (see §3).
 
@@ -75,7 +76,7 @@ can do inside a workspace*.
 | `superadmin` | Seeded at deploy via env/CLI (`SUPERADMIN_EMAIL`, `SUPERADMIN_PASSWORD`) — never via UI signup | Yes | Access `/admin` console; create/deactivate admin accounts; view platform & demo stats; configure platform settings |
 | `admin` | Created by superadmin in `/admin` | Yes | Provision permanent users (direct create or invite) into organizations they own/manage; full org owner powers |
 | `user` | Created/invited by superadmin or admin, or self-signup **when demo mode is off** | Yes (when provisioned) | Normal application use |
-| `demo` (flag, not a role) | Casual public sign-in while `DEMO_MODE_ENABLED=true` | **No — deleted after 1 hour** | Full product experience as demo user or demo admin (see §3, §8) |
+| `demo` (flag, not a role) | Casual public sign-in while `DEMO_MODE_ENABLED=true` | **No — deleted after 40 minutes (≤50 concurrent)** | Full product experience as demo user or demo admin (see §3, §8) |
 
 - Stored as `users.platform_role` (`superadmin | admin | user`) plus
   `users.is_demo`, `users.demo_type`, `users.expires_at` for demo accounts.
@@ -99,10 +100,12 @@ Unchanged from README §10.5:
 
 Mapping between planes:
 
-- `demo_admin` demo accounts are seeded as **Owner** of their throwaway demo
-  organization → they experience full owner powers safely inside sandbox data.
-- `demo_user` demo accounts are seeded as **Member** of a shared, read/write
-  demo organization → they experience the day-to-day member journey.
+- `demo_admin` demo accounts become **Owner** of a fresh throwaway demo
+  organization → they experience full owner powers safely inside sandbox data
+  (showcase records come from the rich client-side fixture).
+- `demo_user` demo accounts get their own fresh demo organization with a
+  light client-side fixture → they experience the day-to-day journey without
+  sharing any org state with other demos.
 - A permanent `admin` (platform) is typically **Owner** of their organization.
 - Organization `admin` role can be held by a platform `user` — the two planes
   never grant each other implicitly.
@@ -127,11 +130,11 @@ Mapping between planes:
 |---|---|
 | P1 | Accounts created by the **superadmin** (admins) live **permanently**. |
 | P2 | Accounts created by a **platform admin or superadmin** (provisioned users/invites) live **permanently**. |
-| P3 | Any account created through the **public casual sign-in while demo mode is ON** is a **demo account**: it is deleted **exactly after 1 hour** together with its demo organization and all generated data. |
+| P3 | Any account created through the **public casual sign-in while demo mode is ON** is a **demo account**: it is deleted **exactly after 40 minutes** together with its demo organization row. Creation is capped at **50 concurrent demos** — when one expires and is purged, its slot frees for the next visitor. Showcase content (seed data, visitor-created texts/files) lives **only in the browser** and is cleared locally — never stored in the database. |
 | P4 | When **demo mode is OFF** (sold/white-label deployment), casual signup follows `SELF_SIGNUP_MODE` (`invite_only` default, or `open` for permanent self-registration) — no TTL applies. |
 | P5 | Demo accounts can never be converted to permanent accounts (no upgrade path in MVP — keeps the feature trivially removable). |
 | P6 | Expiry is enforced server-side on **every authenticated request** *and* by a **background sweeper**; the browser countdown is cosmetic only. |
-| P7 | Deletion of a demo account cascades: sessions, memberships, demo org records (customers/projects/tasks/invoices/audit) — purge, not anonymize, because the data is synthetic. |
+| P7 | Deletion of a demo account cascades: sessions, memberships, demo org row, user row — purge, not anonymize. There are **no org record tables to cascade** for demos (customers/projects/tasks/invoices/files are client-side showcase data, never in the DB). |
 
 ### 3.2 Lifecycle diagram
 
@@ -140,7 +143,7 @@ PUBLIC VISITOR                         PROVISIONING CHAIN
       |                                      |
       |  "Start demo" (demo mode ON)         |  superadmin creates admin
       v                                      v
- demo account  --1 hour-->  PURGED     admin account (permanent)
+ demo account  --40 min-->  PURGED     admin account (permanent)
  (demo_user |                         |  creates/invites users
   demo_org created)                   v
                                 permanent users (permanent)
@@ -247,8 +250,9 @@ Each feature lists: scope, backend, frontend, and acceptance highlights.
 
 ### F12 — Demo mode system (MVP for public host; removable)
 
-- Feature flag, quick sign-in, TTL, countdown banner, sweeper, cascade purge,
-  rate limits on demo creation.
+- Feature flag, quick sign-in, 40-min TTL, **50-slot concurrency cap**,
+  fixed countdown timer, sweeper, set-based cascade purge, rate limits on
+  demo creation, **client-side showcase data (no demo rows in the DB)**.
 - Full spec + removal checklist: [`DEMO_ACCOUNTS.md`](DEMO_ACCOUNTS.md).
 
 ### F13 — Marketing landing page (MVP for public host; removable)
@@ -309,7 +313,8 @@ Each feature lists: scope, backend, frontend, and acceptance highlights.
 
 Loading skeleton · empty state with next action · error state with retry ·
 success toast · unauthorized (403) page · not-found (404) page ·
-**demo countdown banner** (demo accounts only) · responsive mobile nav.
+**demo countdown timer** fixed at the top of every app page (demo accounts
+only) · responsive mobile nav.
 
 ### 5.5 Frontend structure (aligned with README §8)
 
@@ -341,17 +346,24 @@ frontend/src/
    audit `MEMBER_INVITED` / `USER_PROVISIONED`.
 4. All three tiers are permanent (rules P1, P2).
 
-### W2 — Public demo session (1-hour lifecycle)
+### W2 — Public demo session (40-minute lifecycle, ≤50 concurrent)
 
 1. Visitor lands on `/` → clicks **Start free demo** → chooses
-   *Demo Admin* or *Demo User*.
-2. Backend (demo mode ON): creates user (`is_demo=true`,
-   `expires_at=now+TTL`), creates sandbox org, seeds sample customers/projects/
-   tasks so the UI is never empty, issues session, audit `DEMO_ACCOUNT_CREATED`.
-3. App shows countdown banner "Demo expires in 47:12".
-4. At expiry: next API call returns `401 DEMO_EXPIRED` → frontend redirects to
-   landing with explanation; sweeper purges rows within ≤5 minutes.
-5. Audit `DEMO_ACCOUNT_PURGED`.
+   *Demo Admin* or *Demo User*. Landing/login consult `GET /auth/demo-config`;
+   if all 50 slots are taken the buttons show "spots taken — free in ~X min".
+2. Backend (demo mode ON, slot free): creates user (`is_demo=true`,
+   `expires_at=now+40min`), sandbox org row, membership — **~4 rows total,
+   no seed records** — issues session, audit `DEMO_ACCOUNT_CREATED`. The
+   50-slot check runs under an advisory lock (503 `DEMO_SLOTS_FULL` when full).
+3. Frontend loads the client-side fixture (customers/projects/tasks/invoices)
+   into namespaced browser storage — the DB never receives showcase data.
+4. App shows the **fixed top countdown timer** "Demo access · 39:12 remaining"
+   (layout offset so it never overlaps content).
+5. At expiry: next API call returns `401 DEMO_EXPIRED` → frontend wipes the
+   browser demo storage and redirects to the demo-ended screen; sweeper purges
+   the identity rows within ≤10 minutes (the slot itself frees at the
+   40-minute mark regardless).
+6. Audit `DEMO_ACCOUNT_PURGED`.
 
 ### W3 — Team invitation (permanent)
 
@@ -424,7 +436,7 @@ into demo sessions. No sub-pages, no blog, no pricing page.
 | 5 | **How it works** | 3 steps: Create workspace → Invite team → Run the business | Reduce perceived complexity |
 | 6 | **Security section** | Tenant isolation, role-based access, audit trail, encrypted sessions — icon row with short claims | Differentiator (README's core strength) |
 | 7 | **Testimonials** | 2–3 quote cards (placeholder personas for MVP) | Trust |
-| 8 | **Final CTA band** | "Try BizFlow free for 1 hour — no signup required" + big demo button (mentions the 1h demo honestly) | Conversion close |
+| 8 | **Final CTA band** | "Try BizFlow free for 40 minutes — no signup required" + big demo button (mentions the 40m demo and 50-spot cap honestly) | Conversion close |
 | 9 | **Footer** | Logo, © year, Privacy/Terms anchors (modal or `#`), contact email, product status line | Official look |
 
 ### 7.3 Design direction
@@ -465,16 +477,24 @@ Summary here; full spec in [`DEMO_ACCOUNTS.md`](DEMO_ACCOUNTS.md).
 
 - **Flag:** `DEMO_MODE_ENABLED` (env, source of truth) + optional runtime
   toggle in `/admin`.
-- **TTL:** `DEMO_ACCOUNT_TTL_MINUTES=60`.
-- **Entry points:** landing CTAs + `/login` buttons (flag-gated).
-- **Two flavors:** `demo_admin` (owner of seeded demo org) and `demo_user`
-  (member of shared demo org).
-- **Enforcement:** lazy expiry check in auth dependency + background sweeper
-  (5 min) + cascade purge.
-- **UX:** countdown banner; on expiry a friendly "Your demo has ended"
-  screen with re-start option.
-- **Safety:** demo accounts rate-limited (e.g., 5 creations/hour/IP),
-  no platform privileges, sandbox data only.
+- **TTL:** `DEMO_ACCOUNT_TTL_MINUTES=40`.
+- **Capacity:** `DEMO_MAX_ACTIVE=50` — hard cap on simultaneous demos;
+  slots free automatically when a demo passes its TTL (503
+  `DEMO_SLOTS_FULL` + `Retry-After` when full).
+- **Entry points:** landing CTAs + `/login` buttons (flag-gated, disabled
+  when slots are full per `GET /auth/demo-config`).
+- **Two flavors:** `demo_admin` (rich fixture) and `demo_user` (light
+  fixture), each with a fresh org row.
+- **Data:** showcase content (seed + visitor-created texts/files) lives
+  **only in browser storage** (localStorage/IndexedDB, namespaced per org,
+  wiped on expiry) — the DB stores just ~4 identity rows per demo.
+- **Enforcement:** lazy expiry check in auth dependency + background
+  sweeper (10 min, set-based batch delete) + cascade purge.
+- **UX:** fixed top countdown timer on all app pages incl. dashboard
+  (layout offset, amber/red states); on expiry a friendly "Your demo has
+  ended" screen with re-start option.
+- **Safety:** demo accounts rate-limited (5 creations/hour/IP), no
+  platform privileges, sandbox data only, heavy endpoints blocked.
 - **Removal:** single flag + one module folder + one route section; full
   checklist provided.
 
@@ -555,8 +575,9 @@ In addition to README §12 security tests:
 |---|---|
 | Platform RBAC | non-superadmin (user, org-owner, demo_admin) → 403 on every `/admin/*` |
 | Provisioning | admin-created user is permanent (no `expires_at`); appears in correct org |
-| Demo creation | ON → creates flagged account with `expires_at ≈ now+TTL`; OFF → 404/410 |
-| Demo expiry | frozen-clock test: after TTL, authenticated call → 401; sweeper purges cascade |
+| Demo creation | ON → creates flagged account with `expires_at ≈ now+40min` and **zero showcase rows in the DB**; OFF → 404/410 |
+| Demo expiry | frozen-clock test: after TTL, authenticated call → 401; sweeper batch-purges within ≤10 min; browser storage wiped |
+| Demo capacity | 50 active demos → 51st create → 503 `DEMO_SLOTS_FULL` + `Retry-After`; slot frees after TTL without waiting for sweep |
 | Demo isolation | demo account cannot read real orgs; real users cannot read demo orgs |
 | Rate limit | >N demo creations from one IP → 429 |
 | Removal regression | with `DEMO_MODE_ENABLED=false`: no demo routes/buttons; register behaves per `SELF_SIGNUP_MODE` |
@@ -575,7 +596,7 @@ core security never slips.
 | 1 | Foundation | React+Vite+TS, FastAPI, PostgreSQL, Alembic, CORS, health checks, env config |
 | 2 | Auth core | User model, Argon2id, register/login/logout, hashed sessions, expiry |
 | 3 | Orgs & RBAC | Orgs, memberships, roles, tenant context, authorization dependencies |
-| 4 | Demo system | Flag, `/auth/demo`, TTL enforcement, sweeper, cascade purge, countdown banner, **+ tests** |
+| 4 | Demo system | Flag, `/auth/demo`, 40-min TTL, 50-slot cap, sweeper (10-min batch), client-side fixtures + data provider, fixed countdown timer, **+ tests** |
 | 5 | Customers | Customer CRUD/archive/search, tenant-scoped queries |
 | 6 | Projects & tasks | Project CRUD, task assignment/status/due dates, overdue logic |
 | 7 | Dashboard & activity | Metrics, activity timeline, audit event writing |
@@ -613,7 +634,9 @@ Documented decisions (change here first if requirements shift):
 
 1. **A1 — Two demo flavors** (demo admin / demo user) chosen per your request;
    both are organization-scoped sandbox roles, never platform roles.
-2. **A2 — 1-hour TTL** enforced server-side; browser countdown is cosmetic.
+2. **A2 — 40-minute TTL** (max **50 concurrent** demos) enforced
+   server-side; browser countdown is cosmetic; showcase data lives only in
+   browser storage.
 3. **A3 — Demo accounts are not upgradable** to permanent — keeps sale-time
    removal trivial.
 4. **A4 — With demo mode OFF**, default `SELF_SIGNUP_MODE=invite_only`

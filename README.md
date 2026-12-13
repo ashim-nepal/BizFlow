@@ -28,13 +28,14 @@ controls.
 | Document | Purpose |
 |---|---|
 | [`docs/MASTER_WORKFLOW.md`](docs/MASTER_WORKFLOW.md) | Master plan: roles & permissions, feature inventory, page/route inventory, end-to-end workflows, landing-page plan, demo-mode plan, superadmin console, API/data-model additions, build roadmap, definition of done |
-| [`docs/DEMO_ACCOUNTS.md`](docs/DEMO_ACCOUNTS.md) | Ephemeral demo accounts (1-hour TTL), permanent superadmin → admin → user provisioning chain, and the step-by-step removal playbook for selling/white-labeling the app |
+| [`docs/DEMO_ACCOUNTS.md`](docs/DEMO_ACCOUNTS.md) | Ephemeral demo accounts (40-minute TTL, 50-slot concurrency cap, client-side showcase data), permanent superadmin → admin → user provisioning chain, and the step-by-step removal playbook for selling/white-labeling the app |
 
 Key product rules (details in the master workflow doc):
 
 -   **Demo mode (public host):** anyone can casually sign in as a *Demo
-    Admin* or *Demo User*; the account and all its data are **deleted after
-    1 hour** (server-enforced).
+    Admin* or *Demo User* (max **50 concurrent** demo spots); the account is
+    **deleted after 40 minutes** (server-enforced) and all showcase data —
+    kept only in the visitor's browser — is cleared with it.
 -   **Permanent accounts:** only accounts created through the
     **superadmin → admin → user** provisioning chain live permanently.
 -   **Removability:** the demo system is flag-gated and isolated in two
