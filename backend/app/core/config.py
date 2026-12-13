@@ -37,7 +37,8 @@ class Settings(BaseSettings):
     cors_origins: str = "http://localhost:5173"
 
     demo_mode_enabled: bool = True
-    demo_account_ttl_minutes: int = Field(default=60, ge=5, le=1440)
+    demo_account_ttl_minutes: int = Field(default=40, ge=5, le=1440)
+    demo_max_active: int = Field(default=50, ge=1)
     demo_max_per_ip_per_hour: int = Field(default=5, ge=1)
 
     self_signup_mode: Literal["invite_only", "open", "closed"] = "invite_only"

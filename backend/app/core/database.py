@@ -1,7 +1,8 @@
 ﻿from collections.abc import Generator
 from pathlib import Path
 
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
+from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import settings
@@ -32,6 +33,15 @@ engine = create_engine(
     max_overflow=5,
     future=True,
 )
+
+
+@event.listens_for(Engine, "connect")
+def _set_connection_timezone(dbapi_connection, connection_record) -> None:
+    """Force UTC on every connection so server-side timestamps are UTC."""
+    cursor = dbapi_connection.cursor()
+    cursor.execute("SET TIME ZONE 'UTC'")
+    cursor.close()
+
 
 SessionLocal = sessionmaker(bind=engine, autocommit=False, autoflush=False, class_=Session)
 

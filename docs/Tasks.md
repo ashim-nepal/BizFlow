@@ -37,24 +37,24 @@
 
 ### 1.2 Database & migrations
 
-- [ ] **T-110** Finalize PostgreSQL connection layer (`app/core/database.py`): engine, SessionLocal, `get_db` dependency, connection pooling, UTC timezone handling.
-- [ ] **T-111** Initialize Alembic (`alembic init`), wire `env.py` to app metadata and `DATABASE_URL`, configure migration naming convention.
-- [ ] **T-112** Design and create `users` table/model: id (UUID), email (unique, normalized), full_name, password_hash, platform_role (`superadmin|admin|user`), is_demo, demo_type, expires_at, is_active, created_by, deactivated_at, timestamps (UTC).
-- [ ] **T-113** Design and create `organizations` table/model: id, name, slug (unique), is_demo, created_by, timestamps, soft-delete/archive fields as needed.
-- [ ] **T-114** Design and create `memberships` table/model: id, organization_id FK, user_id FK, role (`owner|admin|member`), status, invited_by, timestamps; unique `(organization_id, user_id)`; indexes.
-- [ ] **T-115** Design and create `sessions` table/model: id, user_id FK, token_hash (unique), created_at, expires_at, revoked_at, last_used_at, ip/user_agent (minimal).
-- [ ] **T-116** Design and create `invitations` table/model: id, organization_id FK, email, role, token_hash, invited_by, expires_at, accepted_at, revoked_at, timestamps.
-- [ ] **T-117** Design and create `customers` table/model: id, organization_id FK, name, email, phone, company, notes, status/archived_at, created_by, timestamps; org-scoped indexes.
-- [ ] **T-118** Design and create `projects` table/model: id, organization_id FK, customer_id FK (same-org), name, description, status, start_date, due_date, created_by, archived_at, timestamps.
-- [ ] **T-119** Design and create `tasks` table/model: id, organization_id FK, project_id FK (same-org), assignee_id FK nullable (same-org member), title, description, status, priority, due_date, completed_at, created_by, timestamps.
-- [ ] **T-120** Design and create `invoices` table/model: id, organization_id FK, customer_id FK (same-org), invoice_number (unique per org), issue_date, due_date, status, currency, subtotal, total, notes, created_by, timestamps.
-- [ ] **T-121** Design and create `invoice_items` table/model: id, invoice_id FK, organization_id FK, description, quantity, unit_price (NUMERIC), line_total (NUMERIC), sort_order.
-- [ ] **T-122** Design and create `audit_logs` table/model: id, organization_id FK nullable (platform events), actor_user_id FK nullable, action, target_type, target_id, metadata JSON (safe only), created_at (UTC); append-only.
-- [ ] **T-123** Design and create `export_jobs` table/model: id, organization_id FK nullable, requested_by FK, scope (`user|organization`), status, file_path/storage_key, expires_at, created_at, completed_at.
-- [ ] **T-124** Add composite/tenant-safety constraints where practical (e.g., project.customer same org, task.project same org, task.assignee same org) via FK strategy or service-level invariant checks + DB constraints.
-- [ ] **T-125** Add indexes for hot paths: users(email), users(is_demo,expires_at) partial, sessions(token_hash,expires_at), memberships(org,user), customers(org,name), projects(org,status), tasks(org,status,due_date,assignee_id), invoices(org,status,invoice_number).
-- [ ] **T-126** Generate and review initial Alembic migration; apply on clean DB; verify downgrade/upgrade path.
-- [ ] **T-127** Add seed/CLI command `python -m app.cli seed-superadmin` (idempotent, reads SUPERADMIN_* env).
+- [x] **T-110** Finalize PostgreSQL connection layer (`app/core/database.py`): engine, SessionLocal, `get_db` dependency, connection pooling, UTC timezone handling.
+- [x] **T-111** Initialize Alembic (`alembic init`), wire `env.py` to app metadata and `DATABASE_URL`, configure migration naming convention.
+- [x] **T-112** Design and create `users` table/model: id (UUID), email (unique, normalized), full_name, password_hash, platform_role (`superadmin|admin|user`), is_demo, demo_type, expires_at, is_active, created_by, deactivated_at, timestamps (UTC).
+- [x] **T-113** Design and create `organizations` table/model: id, name, slug (unique), is_demo, created_by, timestamps, soft-delete/archive fields as needed.
+- [x] **T-114** Design and create `memberships` table/model: id, organization_id FK, user_id FK, role (`owner|admin|member`), status, invited_by, timestamps; unique `(organization_id, user_id)`; indexes.
+- [x] **T-115** Design and create `sessions` table/model: id, user_id FK, token_hash (unique), created_at, expires_at, revoked_at, last_used_at, ip/user_agent (minimal).
+- [x] **T-116** Design and create `invitations` table/model: id, organization_id FK, email, role, token_hash, invited_by, expires_at, accepted_at, revoked_at, timestamps.
+- [x] **T-117** Design and create `customers` table/model: id, organization_id FK, name, email, phone, company, notes, status/archived_at, created_by, timestamps; org-scoped indexes.
+- [x] **T-118** Design and create `projects` table/model: id, organization_id FK, customer_id FK (same-org), name, description, status, start_date, due_date, created_by, archived_at, timestamps.
+- [x] **T-119** Design and create `tasks` table/model: id, organization_id FK, project_id FK (same-org), assignee_id FK nullable (same-org member), title, description, status, priority, due_date, completed_at, created_by, timestamps.
+- [x] **T-120** Design and create `invoices` table/model: id, organization_id FK, customer_id FK (same-org), invoice_number (unique per org), issue_date, due_date, status, currency, subtotal, total, notes, created_by, timestamps.
+- [x] **T-121** Design and create `invoice_items` table/model: id, invoice_id FK, organization_id FK, description, quantity, unit_price (NUMERIC), line_total (NUMERIC), sort_order.
+- [x] **T-122** Design and create `audit_logs` table/model: id, organization_id FK nullable (platform events), actor_user_id FK nullable, action, target_type, target_id, metadata JSON (safe only), created_at (UTC); append-only.
+- [x] **T-123** Design and create `export_jobs` table/model: id, organization_id FK nullable, requested_by FK, scope (`user|organization`), status, file_path/storage_key, expires_at, created_at, completed_at.
+- [x] **T-124** Add composite/tenant-safety constraints where practical (e.g., project.customer same org, task.project same org, task.assignee same org) via FK strategy or service-level invariant checks + DB constraints.
+- [x] **T-125** Add indexes for hot paths: users(email), users(is_demo,expires_at) partial, sessions(token_hash,expires_at), memberships(org,user), customers(org,name), projects(org,status), tasks(org,status,due_date,assignee_id), invoices(org,status,invoice_number).
+- [x] **T-126** Generate and review initial Alembic migration; apply on clean DB; verify downgrade/upgrade path.
+- [x] **T-127** Add seed/CLI command `python -m app.cli seed-superadmin` (idempotent, reads SUPERADMIN_* env).
 
 ---
 
@@ -98,13 +98,14 @@
 
 ### 2.4 Demo system (removable module)
 
-- [ ] **T-230** `app/modules/demo/` package: config guard, router, service, schemas, seeding module.
-- [ ] **T-231** `POST /auth/demo` (flag-gated, rate-limited) create demo user + demo org + membership + seeded sample data + session; return expiry.
-- [ ] **T-232** Demo seeding data set (realistic but synthetic) for demo_admin and demo_user flavors.
+- [ ] **T-230** `app/modules/demo/` package: config guard, router, service, schemas (no seeding module — showcase data is frontend fixtures per `DEMO_ACCOUNTS.md` §4).
+- [ ] **T-231** `POST /auth/demo` (flag-gated, rate-limited) create demo user + demo org + membership + session only (≈4 rows, **no DB seed data**); enforce `DEMO_MAX_ACTIVE=50` slot cap under advisory lock (503 `DEMO_SLOTS_FULL` + `Retry-After`); cookie Max-Age capped to `expires_at`; return expiry.
+- [ ] **T-232** Frontend demo fixture data sets (`frontend/src/features/demo/fixtures/demo_admin.json` / `demo_user.json`) — realistic but synthetic; loaded client-side on demo start, **never sent to or stored in the DB**.
 - [ ] **T-233** Lazy demo-expiry check in auth dependency (expired -> revoke/purge -> `401 DEMO_EXPIRED`).
-- [ ] **T-234** Background sweeper task (lifespan asyncio, 5-min interval) + shared `purge_expired_demos()` service (cascade hard-delete demo org data).
+- [ ] **T-234** Background sweeper task (lifespan asyncio, **10-min interval**) + shared `purge_expired_demos()` service — set-based batch delete (sessions → memberships → demo orgs → users), no row-by-row loop.
 - [ ] **T-235** Internal/CLI purge trigger (`python -m app.cli purge-demo`, optional protected endpoint) for cron environments.
 - [ ] **T-236** Audit events `DEMO_ACCOUNT_CREATED` / `DEMO_ACCOUNT_PURGED` with safe metadata (no secrets/PII).
+- [ ] **T-237** `GET /auth/demo-config` public-lite endpoint (`enabled`, `ttl_minutes`, `max_active`, `slots_free`, `retry_after_seconds`) with 30s in-process cache; landing/login use it to disable demo buttons when all 50 slots are taken.
 
 ### 2.5 Organizations, members, invitations
 
@@ -155,7 +156,7 @@
 ### 3.2 Public & auth pages
 
 - [ ] **T-310** Landing page (single-page) per MASTER_WORKFLOW §7: nav, hero, social proof, features grid, how-it-works, security, testimonials, final CTA, footer; responsive + accessible.
-- [ ] **T-311** Landing CTA wiring: "Try as Demo Admin/User" -> demo API -> app redirect; hide when demo mode off.
+- [ ] **T-311** Landing CTA wiring: "Try as Demo Admin/User" -> demo API -> app redirect; hide when demo mode off; disabled state "All 50 demo spots are taken — free in ~X min" when `demo-config.slots_free=false` (re-check every 30–60s).
 - [ ] **T-312** Login page: email/password form, validation, error states, demo quick-sign-in buttons (flag-gated), link to forgot/reset.
 - [ ] **T-313** Register/invite acceptance pages (mode-aware) with validation and safe error handling.
 - [ ] **T-314** Forgot-password and reset-password pages.
@@ -175,8 +176,9 @@
 ### 3.4 Admin & demo UX
 
 - [ ] **T-330** Superadmin console `/admin`: admins tab (list/create/deactivate/reset), stats tab, demo settings read-only tab.
-- [ ] **T-331** Demo countdown banner + `useDemoSession` hook; expiry redirect to friendly demo-ended screen with restart CTA.
+- [ ] **T-331** Fixed-position demo countdown timer (top bar, `z-50`, app-shell offset via `--demo-banner-h` so it never overlaps content; amber ≤5min, red ≤1min) + `useDemoSession` hook; on expiry wipe browser demo storage and redirect to friendly demo-ended screen with restart CTA.
 - [ ] **T-332** Frontend feature flags/guards for demo mode (`VITE_DEMO_MODE` + backend capability) so demo UI disappears cleanly when disabled.
+- [ ] **T-333** Demo data layer: `demoStorage.ts` (namespaced `bizflow:demo:<orgId>` localStorage/IndexedDB, size caps 1MB JSON / 2MB file / 10MB total, quota fallback, wipe helpers) + `DemoDataProvider` that swaps the API data layer only when `me.is_demo`; fixture load on demo start.
 
 ### 3.5 Frontend quality
 
@@ -202,7 +204,7 @@
 - [ ] **T-407** Invoice tests: Decimal totals, status transitions, numbering uniqueness, PDF authz.
 - [ ] **T-408** Dashboard/activity tests: org-scoped aggregates and feed correctness.
 - [ ] **T-409** Privacy tests: export scope enforcement, deletion flow, session revocation.
-- [ ] **T-410** Demo tests: create demo (both flavors), flag-off 404, expiry 401 DEMO_EXPIRED, sweeper purge cascade, rate limit, no platform-role escalation.
+- [ ] **T-410** Demo tests: create demo (both flavors, ~4 DB rows, zero showcase rows), flag-off 404, expiry 401 DEMO_EXPIRED, sweeper batch purge, 50-slot cap (51st → 503 + Retry-After, slot frees after TTL), rate limit, demo-config cache, no platform-role escalation.
 - [ ] **T-411** Superadmin tests: non-superadmin 403 on all admin endpoints; provisioning creates permanent users.
 - [ ] **T-412** Rate-limit tests: login/recovery/invite/demo-create limits.
 
