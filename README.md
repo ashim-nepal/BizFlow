@@ -23,6 +23,28 @@ controls.
 
 ------------------------------------------------------------------------
 
+## Documentation
+
+| Document | Purpose |
+|---|---|
+| [`docs/MASTER_WORKFLOW.md`](docs/MASTER_WORKFLOW.md) | Master plan: roles & permissions, feature inventory, page/route inventory, end-to-end workflows, landing-page plan, demo-mode plan, superadmin console, API/data-model additions, build roadmap, definition of done |
+| [`docs/DEMO_ACCOUNTS.md`](docs/DEMO_ACCOUNTS.md) | Ephemeral demo accounts (1-hour TTL), permanent superadmin → admin → user provisioning chain, and the step-by-step removal playbook for selling/white-labeling the app |
+
+Key product rules (details in the master workflow doc):
+
+-   **Demo mode (public host):** anyone can casually sign in as a *Demo
+    Admin* or *Demo User*; the account and all its data are **deleted after
+    1 hour** (server-enforced).
+-   **Permanent accounts:** only accounts created through the
+    **superadmin → admin → user** provisioning chain live permanently.
+-   **Removability:** the demo system is flag-gated and isolated in two
+    folders; setting `DEMO_MODE_ENABLED=false` and deleting them produces a
+    clean demo-free build (see the removal playbook).
+-   **Landing page:** a single-page premium marketing site at `/` drives
+    visitors into the demo.
+
+------------------------------------------------------------------------
+
 ## Table of contents
 
 -   [1. Project vision](#1-project-vision)
@@ -1200,6 +1222,8 @@ bizflow/
 │   ├── requirements.txt
 │   └── alembic.ini
 ├── docs/
+│   ├── MASTER_WORKFLOW.md
+│   ├── DEMO_ACCOUNTS.md
 │   ├── ARCHITECTURE.md
 │   ├── SECURITY.md
 │   ├── DATABASE.md

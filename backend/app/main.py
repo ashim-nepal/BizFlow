@@ -1,18 +1,20 @@
-
-from fastapi import FastAPI, HTTPException
+﻿from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
+
+from app.core.config import settings
 from app.core.database import engine
 
 app = FastAPI(
-    title="BizFlow API",
+    title=settings.app_name,
     description="Secure business management platform",
-    version="0.1.0",
+    version=settings.app_version,
+    debug=settings.debug,
 )
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173"],
+    allow_origins=settings.cors_origins_list,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -22,8 +24,9 @@ app.add_middleware(
 @app.get("/")
 def root():
     return {
-        "message": "Welcome to BizFlow API",
+        "message": f"Welcome to {settings.app_name} API",
         "status": "running",
+        "environment": settings.app_env,
     }
 
 
@@ -31,7 +34,8 @@ def root():
 def health_check():
     return {
         "status": "healthy",
-        "application": "BizFlow",
+        "application": settings.app_name,
+        "version": settings.app_version,
     }
 
 
@@ -44,11 +48,9 @@ def database_health():
         return {
             "status": "healthy",
             "database": "connected",
-            "provider": "Aiven PostgreSQL",
         }
 
-    except Exception as e:
-        print(f"Database connection error: {e}")
+    except Exception:
         raise HTTPException(
             status_code=503,
             detail="Database connection unavailable",
