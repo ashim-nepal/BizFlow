@@ -32,6 +32,7 @@ import {
   useUpdateAdminUser,
 } from "@/features/admin/hooks";
 import { TempPasswordDialog } from "@/features/admin/TempPasswordDialog";
+import { ExportMenu } from "@/features/admin/ExportMenu";
 import { useLogout, useMe } from "@/features/auth/hooks";
 import { errorMessage } from "@/lib/errors";
 import { logError } from "@/lib/logger";
@@ -434,12 +435,24 @@ export function UsersTab() {
             Every account on the platform — users, administrators, superadmins and demos.
           </p>
         </div>
-        <Button
-          onClick={() => setCreateOpen(true)}
-          icon={<Plus className="size-4" aria-hidden />}
-        >
-          Create user
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <ExportMenu
+            resource="users"
+            label="Export"
+            filters={{
+              q,
+              platform_role: roleFilter || undefined,
+              is_demo: demoFilter === "yes" ? true : demoFilter === "no" ? false : undefined,
+              is_active: statusFilter === "active" ? true : statusFilter === "inactive" ? false : undefined,
+            }}
+          />
+          <Button
+            onClick={() => setCreateOpen(true)}
+            icon={<Plus className="size-4" aria-hidden />}
+          >
+            Create user
+          </Button>
+        </div>
       </div>
 
       <Card>

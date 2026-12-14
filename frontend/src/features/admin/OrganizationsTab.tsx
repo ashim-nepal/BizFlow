@@ -10,6 +10,8 @@ import { Dialog } from "@/components/ui/Dialog";
 import { Input } from "@/components/ui/Input";
 import { useToast } from "@/components/ui/toast-context";
 import { useAdminOrganizations, useDeleteOrganization } from "@/features/admin/hooks";
+import { ExportMenu } from "@/features/admin/ExportMenu";
+import { CreateOrganization } from "@/features/workspace/CreateOrganization";
 import { errorMessage } from "@/lib/errors";
 import { logError } from "@/lib/logger";
 import type { AdminOrg, AdminOrgQuery } from "@/lib/types";
@@ -60,11 +62,22 @@ export function OrganizationsTab() {
   return (
     <div className="space-y-4">
       <div>
-        <h2 className="text-lg font-semibold tracking-tight text-slate-900">Workspaces</h2>
-        <p className="text-sm text-slate-500">
-          Every organization on the platform, including demo workspaces.
-        </p>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-semibold tracking-tight text-slate-900">Workspaces</h2>
+            <p className="text-sm text-slate-500">
+              Every organization on the platform, including demo workspaces.
+            </p>
+          </div>
+          <ExportMenu
+            resource="organizations"
+            label="Export"
+            filters={{ q }}
+          />
+        </div>
       </div>
+
+      <CreateOrganization compact />
 
       <Card>
         <form onSubmit={onSearch} className="flex flex-col gap-3 sm:flex-row sm:items-end">

@@ -3,10 +3,8 @@ import {
   Building2,
   KeyRound,
   RefreshCw,
-  Server,
   ShieldCheck,
   Sparkles,
-  Timer,
   UserCheck,
   UserPlus,
   UserX,
@@ -28,11 +26,11 @@ import { useToast } from "@/components/ui/toast-context";
 import { DemoTab } from "@/features/admin/DemoTab";
 import {
   useAdmins,
-  useAdminStats,
   useCreateAdmin,
   useResetAdminPassword,
   useUpdateAdmin,
 } from "@/features/admin/hooks";
+import { OverviewTab } from "@/features/admin/OverviewTab";
 import { OrganizationsTab } from "@/features/admin/OrganizationsTab";
 import { SecurityTab } from "@/features/admin/SecurityTab";
 import { TempPasswordDialog } from "@/features/admin/TempPasswordDialog";
@@ -58,47 +56,6 @@ const createAdminSchema = z.object({
   email: z.email({ message: "Enter a valid email address" }),
 });
 type CreateAdminValues = z.infer<typeof createAdminSchema>;
-
-/* -------------------------------------------------------------------------- */
-/* Stat cards                                                                 */
-/* -------------------------------------------------------------------------- */
-
-interface StatCardProps {
-  label: string;
-  value: number | undefined;
-  hint: string;
-  icon: typeof Users;
-  tone: "brand" | "emerald" | "violet" | "amber" | "cyan" | "rose";
-}
-
-const TONES: Record<StatCardProps["tone"], { bg: string; fg: string }> = {
-  brand: { bg: "bg-brand-50", fg: "text-brand-600" },
-  emerald: { bg: "bg-emerald-50", fg: "text-emerald-600" },
-  violet: { bg: "bg-violet-50", fg: "text-violet-600" },
-  amber: { bg: "bg-amber-50", fg: "text-amber-600" },
-  cyan: { bg: "bg-cyan-50", fg: "text-cyan-600" },
-  rose: { bg: "bg-rose-50", fg: "text-rose-600" },
-};
-
-function StatCard({ label, value, hint, icon: Icon, tone }: StatCardProps) {
-  const colors = TONES[tone];
-  return (
-    <Card className="transition-shadow hover:shadow-md">
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <p className="text-sm font-medium text-slate-500">{label}</p>
-          <p className="mt-2 text-3xl font-bold tracking-tight text-slate-900">
-            {value ?? "—"}
-          </p>
-          <p className="mt-1 text-xs text-slate-400">{hint}</p>
-        </div>
-        <span className={`flex size-10 shrink-0 items-center justify-center rounded-lg ${colors.bg}`}>
-          <Icon className={`size-5 ${colors.fg}`} aria-hidden />
-        </span>
-      </div>
-    </Card>
-  );
-}
 
 /* -------------------------------------------------------------------------- */
 /* Administrators tab                                                         */
@@ -376,81 +333,6 @@ function AdministratorsTab() {
         password={tempResult?.temp_password ?? null}
         onClose={() => setTempResult(null)}
       />
-    </div>
-  );
-}
-
-/* -------------------------------------------------------------------------- */
-/* Overview tab                                                               */
-/* -------------------------------------------------------------------------- */
-
-function OverviewTab() {
-  const stats = useAdminStats();
-
-  if (stats.isLoading) return <PageLoading />;
-  if (stats.isError) {
-    return <Alert variant="error">Couldn't load platform statistics. Refresh and try again.</Alert>;
-  }
-
-  const data = stats.data;
-
-  return (
-    <div className="space-y-5">
-      <div>
-        <h2 className="text-lg font-semibold tracking-tight text-slate-900">Platform overview</h2>
-        <p className="text-sm text-slate-500">Live counters across all workspaces.</p>
-      </div>
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard
-          label="Total users"
-          value={data?.users_total}
-          hint={`${data?.users_active ?? 0} active`}
-          icon={Users}
-          tone="brand"
-        />
-        <StatCard
-          label="Workspaces"
-          value={data?.organizations_total}
-          hint="Organizations on the platform"
-          icon={Building2}
-          tone="cyan"
-        />
-        <StatCard
-          label="Administrators"
-          value={data?.admins_total}
-          hint="Platform-level admin accounts"
-          icon={ShieldCheck}
-          tone="violet"
-        />
-        <StatCard
-          label="Active sessions"
-          value={data?.sessions_active}
-          hint="Live signed-in sessions"
-          icon={Server}
-          tone="emerald"
-        />
-        <StatCard
-          label="Demos running"
-          value={data?.demos_active}
-          hint="Unexpired demo accounts"
-          icon={Sparkles}
-          tone="amber"
-        />
-        <StatCard
-          label="Expired demos"
-          value={data?.demos_expired_unswept}
-          hint="Awaiting the sweeper task"
-          icon={Timer}
-          tone="rose"
-        />
-        <StatCard
-          label="Active users"
-          value={data?.users_active}
-          hint="Not deactivated"
-          icon={UserCheck}
-          tone="emerald"
-        />
-      </div>
     </div>
   );
 }

@@ -68,7 +68,7 @@
 - [x] **T-203** Security utilities: Argon2id hash/verify, secure random token generator, SHA-256 token hashing, constant-time comparisons where relevant.
 - [x] **T-204** Session service: create session (raw token -> hashed DB row + cookie), validate session, revoke session, revoke all user sessions, expiry handling.
 - [x] **T-205** Auth dependencies: `get_current_user` (session cookie -> user), reject expired/revoked sessions, lazy demo-expiry enforcement hook.
-- [~] **T-206** Organization context dependency: resolve active org (membership-verified), reject missing/invalid membership.
+- [x] **T-206** Organization context dependency: resolve active org (membership-verified), reject missing/invalid membership.
 - [x] **T-207** Authorization dependencies/helpers: `require_roles(...)`, `require_superadmin`, owner/admin/member policy checks, final-owner protection.
 - [x] **T-208** Audit service helper: write structured audit events (action, actor, org, target, safe metadata) used by all mutating flows.
 - [x] **T-209** Rate limiting setup (login/register/recovery/invitations/demo-create/sensitive ops) with Redis-ready backend and local fallback.
@@ -113,9 +113,9 @@
 
 ### 2.5 Organizations, members, invitations
 
-- [ ] **T-240** `POST /organizations` create organization; creator becomes owner membership; audit.
-- [ ] **T-241** `GET /organizations/current` and org switching rules (only verified memberships).
-- [ ] **T-242** `GET /members` list org members (role, status, user info) scoped to current org.
+- [x] **T-240** `POST /organizations` create organization; creator becomes owner membership; audit.
+- [x] **T-241** `GET /organizations/current` and org switching rules (only verified memberships).
+- [x] **T-242** `GET /members` list org members (role, status, user info) scoped to current org.
 - [ ] **T-243** Membership role update endpoint with policy checks and final-owner protection.
 - [ ] **T-244** `POST /invitations` create hashed, expiring, single-use invitation; rate-limit; audit.
 - [ ] **T-245** `POST /invitations/accept` validate token (not expired/used/revoked), create/attach membership, mark used; audit.
@@ -126,7 +126,7 @@
 - [ ] **T-250** Customers API: list (search/filter/paginate), create, get, patch, archive; org-scoped; audit create/archive.
 - [ ] **T-251** Projects API: list/filter/paginate, create, get, patch/archive; customer same-org validation; audit.
 - [ ] **T-252** Tasks API: list/filter (status/assignee/priority/due/overdue), create, get, patch/status update; project+assignee same-org validation; audit.
-- [ ] **T-253** Dashboard summary API: real DB aggregates (active projects, open/overdue tasks, customers, pending/unpaid invoices, due soon, project status distribution, recent activity) all org-scoped.
+- [x] **T-253** Dashboard summary API: real DB aggregates (active projects, open/overdue tasks, customers, pending/unpaid invoices, due soon, project status distribution, recent activity) all org-scoped.
 - [ ] **T-254** Invoices API: list/create/get/update status; line items; backend Decimal totals; unique invoice number per org; same-org customer validation; audit.
 - [ ] **T-255** Invoice PDF generation/download endpoint (ReportLab) with authz + org scope + safe content-type/filename.
 - [ ] **T-256** Activity API: paginated org-scoped audit log feed with safe filters.
@@ -141,6 +141,8 @@
 - [ ] **T-263** Security headers middleware (CSP-compatible baseline, X-Content-Type-Options, frame/refs policies as appropriate).
 - [ ] **T-264** Logging/audit redaction review (no passwords, tokens, secrets, raw DB errors).
 - [ ] **T-265** File/storage handling for exports/PDFs (private path, no guessable public URLs, cleanup policy).
+- [x] **T-270** Superadmin analytics API: `GET /admin/analytics?days=7|30|90` returning KPIs with previous-period deltas (total users/workspaces/admins, new users/workspaces/sign-ins/audit events), a daily timeseries (new users / new workspaces / sign-ins / new demos), breakdowns (users by role/status, workspaces by type, workspace roles, top audit actions), a recent activity feed, and the demo-capacity gauge — all from one service (`app/services/analytics.py`) shared with the export builders so the UI and files cannot drift.
+- [x] **T-271** Multi-format admin data export: `GET /admin/export?resource=users|organizations|activity|stats|analytics&format=csv|json|xlsx|pdf` with the same filters as the list endpoints (search, role, demo/status), 30/min rate limit, `ADMIN_DATA_EXPORTED` audit, `Content-Disposition` attachment, utf-8-sig CSV, openpyxl-styled XLSX, and a ReportLab PDF; rows capped at 50,000 (`openpyxl` added to `backend/requirements.txt`).
 
 ---
 
@@ -167,7 +169,7 @@
 
 ### 3.3 Workspace pages
 
-- [ ] **T-320** Dashboard page: metric cards, charts, recent activity, due-soon/overdue widgets, empty states.
+- [x] **T-320** Dashboard page: metric cards, charts, recent activity, due-soon/overdue widgets, empty states.
 - [ ] **T-321** Customers list page: table, search/filter/pagination, create/edit dialog, archive action.
 - [ ] **T-322** Customer detail page: profile, related projects/invoices, actions.
 - [ ] **T-323** Projects list/detail pages: filters, create/edit, archive, linked customer, status.
@@ -183,6 +185,8 @@
 - [ ] **T-331** Fixed-position demo countdown timer (top bar, `z-50`, app-shell offset via `--demo-banner-h` so it never overlaps content; amber ≤5min, red ≤1min) + `useDemoSession` hook; on expiry wipe browser demo storage and redirect to friendly demo-ended screen with restart CTA.
 - [ ] **T-332** Frontend feature flags/guards for demo mode (`VITE_DEMO_MODE` + backend capability) so demo UI disappears cleanly when disabled.
 - [ ] **T-333** Demo data layer: `demoStorage.ts` (namespaced `bizflow:demo:<orgId>` localStorage/IndexedDB, size caps 1MB JSON / 2MB file / 10MB total, quota fallback, wipe helpers) + `DemoDataProvider` that swaps the API data layer only when `me.is_demo`; fixture load on demo start.
+- [x] **T-334** Premium admin Overview dashboard (frontend): period selector (7/30/90 days), KPI cards with delta pills vs the previous period, recharts area chart (new users vs sign-ins), donut (users by role), bar chart (workspace/demo growth), top-action bars, breakdown lists, demo capacity gauge, recent activity feed, and export menu (stats/analytics/activity × csv/json/xlsx/pdf).
+- [x] **T-335** Export UI: `ExportMenu` dropdown in the admin Overview and on the Users/Workspaces tabs, carrying the current filters (search, role, demo/status) into the same exports.
 
 ### 3.5 Frontend quality
 

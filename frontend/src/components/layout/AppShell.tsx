@@ -1,12 +1,14 @@
 import { LogOut } from "lucide-react";
 import type { ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { useQueryClient } from "@tanstack/react-query";
 
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Spinner } from "@/components/ui/Spinner";
 import { env } from "@/config/env";
 import { useLogout, useMe } from "@/features/auth/hooks";
+import { getOrganizationId, setOrganizationId } from "@/lib/api";
 
 const ROLE_BADGE = {
   superadmin: { label: "Superadmin", variant: "purple" as const },
@@ -35,9 +37,19 @@ export function AppShell({ children, title, subtitle, actions }: AppShellProps) 
   const { data } = useMe();
   const logout = useLogout();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
 
   const user = data?.user;
   const role = user ? ROLE_BADGE[user.platform_role] : null;
+  const memberships = data?.memberships ?? [];
+  const activeOrgId =
+    getOrganizationId() ?? data?.active_organization?.organization_id ?? memberships[0]?.organization_id;
+
+  const onSwitchOrg = (organizationId: string) => {
+    setOrganizationId(organizationId);
+    // Org-scoped queries must refetch against the newly selected workspace.
+    void queryClient.invalidateQueries();
+  };
 
   const onLogout = async () => {
     await logout.mutateAsync();
@@ -61,6 +73,23 @@ export function AppShell({ children, title, subtitle, actions }: AppShellProps) 
                   )}
                 </div>
               </div>
+            )}
+            {memberships.length > 1 && (
+              <label className="hidden items-center gap-2 text-xs font-medium text-slate-500 sm:flex">
+                Workspace
+                <select
+                  aria-label="Switch workspace"
+                  className="h-9 rounded-lg border border-slate-200 bg-white px-2 text-sm font-medium text-slate-800"
+                  value={activeOrgId ?? ""}
+                  onChange={(event) => onSwitchOrg(event.target.value)}
+                >
+                  {memberships.map((membership) => (
+                    <option key={membership.organization_id} value={membership.organization_id}>
+                      {membership.organization_name}
+                    </option>
+                  ))}
+                </select>
+              </label>
             )}
           </div>
 

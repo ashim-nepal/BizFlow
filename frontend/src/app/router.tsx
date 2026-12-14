@@ -11,6 +11,7 @@ import { LoginPage } from "@/features/auth/LoginPage";
 import { RegisterPage } from "@/features/auth/RegisterPage";
 import { ResetPasswordPage } from "@/features/auth/ResetPasswordPage";
 import { WorkspaceHome } from "@/features/workspace/WorkspaceHome";
+import { DashboardPage } from "@/features/workspace/DashboardPage";
 import { ApiError } from "@/lib/errors";
 
 const queryClient = new QueryClient({
@@ -56,6 +57,7 @@ export function AppRouter() {
               {/* Authenticated workspace */}
               <Route element={<RequireAuth />}>
                 <Route path="/" element={<WorkspaceHome />} />
+                <Route path="/dashboard" element={<DashboardPage />} />
               </Route>
 
               {/* Superadmin console */}

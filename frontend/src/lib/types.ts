@@ -202,3 +202,152 @@ export interface PublicDemoConfig {
   slots_free: boolean;
   retry_after_seconds: number | null;
 }
+
+// --------------------------------------------------------------------------
+// Admin analytics + export (T-270, T-271)
+// --------------------------------------------------------------------------
+
+export interface AdminKpi {
+  key: string;
+  label: string;
+  value: number;
+  previous: number;
+  /** Percent change vs the previous period; null when not meaningful. */
+  delta_pct: number | null;
+  hint: string | null;
+}
+
+export interface AdminTimeseriesPoint {
+  date: string;
+  new_users: number;
+  new_orgs: number;
+  new_sessions: number;
+  new_demos: number;
+}
+
+export interface AdminBreakdownItem {
+  label: string;
+  value: number;
+  pct: number;
+}
+
+export interface AdminActivityItem {
+  id: string;
+  action: string;
+  actor_email: string | null;
+  actor_name: string | null;
+  target_type: string | null;
+  created_at: string;
+  summary: string | null;
+}
+
+export interface AdminAnalytics {
+  generated_at: string;
+  period_days: number;
+  kpis: AdminKpi[];
+  timeseries: AdminTimeseriesPoint[];
+  users_by_role: AdminBreakdownItem[];
+  users_by_status: AdminBreakdownItem[];
+  orgs_by_type: AdminBreakdownItem[];
+  membership_roles: AdminBreakdownItem[];
+  top_actions: AdminBreakdownItem[];
+  recent_activity: AdminActivityItem[];
+  demo: AdminBreakdownItem | null;
+}
+
+export type ExportResource =
+  | "users"
+  | "organizations"
+  | "activity"
+  | "stats"
+  | "analytics";
+export type ExportFormat = "csv" | "json" | "xlsx" | "pdf";
+
+export interface ExportQuery {
+  resource: ExportResource;
+  format: ExportFormat;
+  q?: string;
+  platform_role?: string;
+  is_demo?: boolean;
+  is_active?: boolean;
+  days?: number;
+  action?: string;
+}
+
+// --------------------------------------------------------------------------
+// Org dashboard summary (T-253)
+// --------------------------------------------------------------------------
+
+export interface DistributionItem {
+  label: string;
+  value: number;
+}
+
+export interface DashboardTaskItem {
+  id: string;
+  title: string;
+  status: string;
+  due_date: string | null;
+  priority: string;
+  completed: boolean;
+}
+
+export interface DashboardActivityItem {
+  id: string;
+  action: string;
+  actor_email: string | null;
+  target_type: string | null;
+  created_at: string;
+  summary: string | null;
+}
+
+export interface DashboardSummary {
+  organization_id: string;
+  organization_name: string;
+  generated_at: string;
+  projects_total: number;
+  tasks_open: number;
+  tasks_overdue: number;
+  tasks_due_soon: number;
+  customers_total: number;
+  invoices_pending: number;
+  invoices_overdue: number;
+  project_status_distribution: DistributionItem[];
+  task_status_distribution: DistributionItem[];
+  due_soon_tasks: DashboardTaskItem[];
+  overdue_tasks: DashboardTaskItem[];
+  recent_activity: DashboardActivityItem[];
+}
+
+// --------------------------------------------------------------------------
+// Organizations + memberships (T-240 – T-242)
+// --------------------------------------------------------------------------
+
+export interface OrganizationSummary {
+  id: string;
+  name: string;
+  slug: string;
+  is_demo: boolean;
+  created_at: string;
+  role: string | null;
+  status: string | null;
+  member_count: number;
+}
+
+export interface CurrentOrganization {
+  organization_id: string;
+  organization_name: string;
+  organization_slug: string;
+  is_demo: boolean;
+  role: string;
+  status: string;
+}
+
+export interface OrgMember {
+  user_id: string;
+  email: string;
+  full_name: string;
+  role: string;
+  status: string;
+  created_at: string;
+}

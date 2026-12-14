@@ -6,10 +6,10 @@
 ## Snapshot
 
 - **Last updated:** 2026-12-14
-- **Overall status:** Phase 1 complete except optional T-107 (Docker); Phase 2 auth + superadmin + demo system implemented and smoke-verified; superadmin console now includes a full user/workspace control plane, runtime demo tuning, and a hardened self password change (build+lint clean)
-- **Completed:** 73 / 149 tasks (+ 3 planning baseline docs)
-- **In progress:** 7
-- **Remaining:** 69
+- **Overall status:** Phase 1 complete except optional T-107 (Docker); Phase 2 auth + superadmin + demo system implemented and smoke-verified; superadmin console now includes a full user/workspace control plane, runtime demo tuning, and a hardened self password change (build+lint clean); org workspace dashboard (T-253/T-320) implemented and smoke-verified; org plumbing completed (T-206/T-240/T-241/T-242): role-based workspace creation (platform admin/superadmin), membership-verified org resolution with superadmin bypass, member inclusion
+- **Completed:** 81 / 153 tasks (+ 4 planning baseline docs)
+- **In progress:** 3
+- **Remaining:** 72
 - **Blocked:** 0
 
 ## Status legend
@@ -31,9 +31,12 @@
 - Security plumbing: CSRF middleware + readable cookie, slowapi rate limits (429 + Retry-After), request-ID logging, unified error envelope (`app/core/{csrf,errors,rate_limit,logging,security}.py`).
 - Migrations `f7d21c9a4b83` (password_reset_tokens) and `b2c3d4e5f6a7` (`platform_settings`) applied; alembic head matches models (`alembic check` clean).
 - Superadmin control plane extended (T-228/229/238/239): paginated user directory with filters and full CRUD, password reset/revoke for any account (self included, last-superadmin protected), workspace directory with cascade delete, runtime demo TTL/cap overrides persisted in `platform_settings` plus demo purge, and a 2×old/3×new superadmin password change. Verified by a 22-check admin smoke against the dev DB (all pass); console tabs for Users/Workspaces/Demo/Security built; `npm run build` + `npm run lint` pass.
+- Admin analytics + export (T-270/T-271): `GET /admin/analytics?days=7|30|90` (KPIs with previous-period deltas, daily timeseries, breakdowns, recent activity feed, demo-capacity gauge) and `GET /admin/export?resource=users|organizations|activity|stats|analytics&format=csv|json|xlsx|pdf` (list-endpoint filters, 30/min limit, `ADMIN_DATA_EXPORTED` audit, utf-8-sig CSV / openpyxl XLSX / ReportLab PDF). 64-check smoke (all pass); premium Overview dashboard with recharts (T-334) and `ExportMenu` on Overview + Users/Workspaces tabs (T-335).
 - Frontend auth flow: premium login, register, forgot/reset pages, superadmin console (`/admin`), app shell, error pages; `npm run build` and `npm run lint` pass; favicon/app logos wired in `index.html`.
 - Demo system live and flag-gated (`backend/app/modules/demo/`): `POST /auth/demo` (40-min TTL, 50-slot advisory-lock cap with 503 `DEMO_SLOTS_FULL` + `Retry-After`, 5/hour per-IP `DEMO_RATE_LIMITED`, cookie Max-Age capped at 2400), `GET /auth/demo-config` (30 s in-process cache), lazy expiry in auth deps + login, 10-min lifespan sweeper, `python -m app.cli purge-demo`, audit events `DEMO_ACCOUNT_CREATED`/`DEMO_ACCOUNT_PURGED` with safe metadata. Verified: 31-check Server A smoke (ALL PASS), Server B slot-cap smoke (`DEMO_MAX_ACTIVE=1`: 2nd create → 503 + `Retry-After`, config `slots_free=false`), Server C flag-off smoke (`DEMO_MODE_ENABLED=false`: demo routes 404, `/admin/demo-config` still routed). Frontend fixtures in `frontend/src/features/demo/fixtures/`. Dev DB left with zero demo rows.
 - Superadmin credential rotated on request (`backend/.env` `SUPERADMIN_*`, gitignored, not tracked); all pre-existing superadmin sessions revoked; `seed-superadmin` re-run remains idempotent.
+- Org workspace dashboard (T-253/T-320): `GET /api/v1/dashboard` (org-scoped via `get_active_org` + `X-Organization-Id`) — project/customer totals, open/overdue/due-soon tasks, pending + overdue invoices, project/task status distributions, due-soon/overdue task lists, recent org activity (15). Frontend `DashboardPage` at `/dashboard` (metric cards, recharts status bars, due-soon/overdue lists, activity feed, empty states); WorkspaceHome links to it. Smoke-verified; `npm run build` + `npm run lint` pass.
+- Org plumbing (T-206/T-240/T-241/T-242): `get_active_org` resolves header → membership, superadmin platform bypass (by header), or first-membership fallback (never grants access without membership/superadmin role); `POST /organizations` (platform admin/superadmin only, creator = owner, audited), `GET /organizations` (mine), `GET /organizations/current`, `GET /organizations/current/members`, `POST /organizations/current/members` (owner/admin or superadmin includes an existing user; 409 duplicate). Frontend sends `X-Organization-Id` (synced from `/auth/me`, switcher in AppShell, picker/create states on Dashboard + WorkspaceHome, create form in admin Workspaces tab). 21-check role smoke (superadmin/member/platform-admin/non-member) all pass; smoke orgs/users cleaned up.
 
 ---
 
@@ -78,7 +81,7 @@
 | T-203 Security utilities | [x] | `app/core/security.py`: Argon2id hash/verify, token gen, SHA-256 token hashing, constant-time `tokens_equal`, `DUMMY_PASSWORD_HASH` timing equalization. |
 | T-204 Session service | [x] | `app/services/sessions.py`: raw token -> SHA-256 DB row + HttpOnly cookie; revoke/all/expiry — smoke-verified (revoked id -> 401). |
 | T-205 Auth dependencies | [x] | `get_auth_context`/`get_current_user`/`get_optional_auth` in `app/api/deps.py`; expired/revoked rejected; lazy demo-expiry hook present. |
-| T-206 Org context dependency | [~] | `get_active_org` (X-Organization-Id + membership check) implemented in `deps.py`; first consuming endpoint lands with org/domain APIs (T-240+). |
+| T-206 Org context dependency | [x] | `get_active_org` in `deps.py`: `X-Organization-Id` + active-membership verification; superadmin platform bypass by header (membership `None`); no-header fallback to first active membership; else 403 `ORG_REQUIRED`. `require_org_roles` bypasses for superadmins. Consumed by dashboard + organizations APIs. |
 | T-207 RBAC dependencies | [x] | `require_superadmin` smoke-verified (403 non-superadmin); `require_platform_role`/`require_org_roles`/final-owner helpers in `deps.py`. |
 | T-208 Audit service | [x] | `app/services/audit.py`; smoke verified USER_REGISTERED / ORGANIZATION_CREATED / USER_LOGIN / USER_LOGOUT rows written. |
 | T-209 Rate limiting | [x] | slowapi limiter (Redis if `REDIS_URL`, in-memory fallback); smoke: 11th login -> 429 + Retry-After + `RATE_LIMITED`. |
@@ -111,9 +114,9 @@
 | T-235 CLI/cron purge trigger | [x] | `python -m app.cli purge-demo`; smoke-verified (purges exactly the expired accounts, leaves live ones). |
 | T-236 Demo audit events | [x] | `DEMO_ACCOUNT_CREATED` / `DEMO_ACCOUNT_PURGED` with safe `{type}`/`{purged}` metadata, no secrets/PII; smoke-verified. |
 | T-237 Public demo-config endpoint | [x] | `GET /auth/demo-config` (`enabled`, `ttl_minutes`, `max_active`, `slots_free`, `retry_after_seconds`), 30 s in-process cache, 30/min limit; full-slot state verified on Server B; 404 when flag off (Server C). |
-| T-240 Create organization | [ ] |  |
-| T-241 Current org/switching | [ ] |  |
-| T-242 List members | [ ] |  |
+| T-240 Create organization | [x] | `POST /organizations` gated to platform admin/superadmin (`require_platform_admin`, 10/min); slug uniquified; creator gets owner membership; `ORGANIZATION_CREATED` audit (source=api). Plain users get 403 (their personal workspace still auto-provisions on signup, T-211). |
+| T-241 Current org/switching | [x] | `GET /organizations` (my active memberships + member counts), `GET /organizations/current` (header or fallback resolution; role `superadmin` on bypass). Switching = `X-Organization-Id` header; frontend store synced from `/auth/me` with AppShell switcher. |
+| T-242 List members | [x] | `GET /organizations/current/members` (role/status/user info, org-scoped) + `POST /organizations/current/members` (owner/admin or superadmin adds an existing active user by email/id; owner role reserved; 409 `ALREADY_MEMBER`; `MEMBER_ADDED` audit). Invitation tokens remain T-244–T-246. |
 | T-243 Role update/final-owner protection | [ ] |  |
 | T-244 Create invitation | [ ] |  |
 | T-245 Accept invitation | [ ] |  |
@@ -121,7 +124,7 @@
 | T-250 Customers API | [ ] |  |
 | T-251 Projects API | [ ] |  |
 | T-252 Tasks API | [ ] |  |
-| T-253 Dashboard summary API | [ ] |  |
+| T-253 Dashboard summary API | [x] | `GET /api/v1/dashboard` org-scoped via `get_active_org`: projects_total, tasks_open/overdue/due_soon (7-day), customers_total, invoices_pending (draft/sent) + invoices_overdue, project/task status distributions, due-soon + overdue task lists, recent org activity (15, actor email via join). Smoke: 200 full shape, 403 without `X-Organization-Id`. |
 | T-254 Invoices API | [ ] |  |
 | T-255 Invoice PDF | [ ] |  |
 | T-256 Activity API | [ ] |  |
@@ -133,6 +136,8 @@
 | T-263 Security headers | [ ] |  |
 | T-264 Log/audit redaction review | [ ] |  |
 | T-265 Export/PDF storage safety | [ ] |  |
+| T-270 Admin analytics API | [x] | `GET /admin/analytics?days=7|30|90`: KPIs with previous-period deltas (total users/workspaces/admins, new users/workspaces/sign-ins/audit events), daily timeseries, breakdowns (users by role/status, workspaces by type, workspace roles, top audit actions), recent activity feed, demo-capacity gauge; shared service `app/services/analytics.py`. |
+| T-271 Multi-format export API | [x] | `GET /admin/export?resource=users|organizations|activity|stats|analytics&format=csv|json|xlsx|pdf` with list-endpoint filters (search, role, demo/status), 30/min limit, `ADMIN_DATA_EXPORTED` audit, Content-Disposition, utf-8-sig CSV, openpyxl XLSX, ReportLab PDF; 50k row cap; smoke: 64 checks all pass. |
 
 ## Phase 3 — Frontend (T-300–T-379)
 
@@ -151,7 +156,7 @@
 | T-312 Login page | [x] | Premium split-screen login (brand panel + form), validation, error/reason alerts, forgot link; demo buttons flag-gated (visible only when `/auth/demo-config` is deployed). |
 | T-313 Register/invite accept pages | [~] | Register page done (mode-aware via backend 403 messaging); invite-acceptance page pending T-245 backend. |
 | T-314 Forgot/reset password pages | [x] | Forgot + reset pages wired to endpoints; backend contract smoke-verified. |
-| T-320 Dashboard page | [ ] |  |
+| T-320 Dashboard page | [x] | `DashboardPage` at `/dashboard` (RequireAuth): 7 metric cards (projects, open/overdue/due-soon tasks, customers, pending/overdue invoices), recharts bar charts for project/task status distributions, due-soon + overdue task lists with badges, recent activity feed with relative times, empty states; WorkspaceHome "coming soon" button replaced with a live link. `npm run build` + lint pass. |
 | T-321 Customers list page | [ ] |  |
 | T-322 Customer detail page | [ ] |  |
 | T-323 Projects pages | [ ] |  |
@@ -164,6 +169,8 @@
 | T-331 Demo fixed countdown/expired UX | [ ] |  |
 | T-332 Demo feature-flag guards | [ ] |  |
 | T-333 Demo data layer (storage + provider) | [ ] |  |
+| T-334 Admin analytics dashboard UI | [x] | Premium Overview: period selector (7/30/90), KPI cards with delta pills, recharts area (new users vs sign-ins), donut (users by role), bar (workspace/demo growth), top-action bars, breakdown lists, demo capacity gauge, recent activity feed, export menu (stats/analytics/activity × csv/json/xlsx/pdf). |
+| T-335 Export UI | [x] | `ExportMenu` dropdown in Overview and on Users/Workspaces tabs; carries current filters (search, role, demo/status) into the same exports. |
 | T-340 Form validation schemas | [ ] |  |
 | T-341 Accessibility pass | [ ] |  |
 | T-342 Responsive pass | [ ] |  |
@@ -230,14 +237,15 @@
 - [x] **T-220 – T-227** — Superadmin API (`/api/v1/admin`): admins CRUD, activate/deactivate, reset-password, stats, demo-config (now writable), provision-user; 403 guard verified.
 - [x] **T-228, T-229, T-238, T-239** — Superadmin control plane: full user directory (any role, demos included) with create/update/delete/reset/revoke and self/last-superadmin guards; workspace directory with cascade delete; runtime demo TTL/cap persisted in `platform_settings` (`b2c3d4e5f6a7`) with live re-timing and purge; superadmin password change (2×old/3×new). 22-check admin smoke all pass; dev DB left clean (demo override cleared, temp users removed).
 - [x] **T-230 – T-237** — Demo system (flagged, removable): demo module (schemas/service/router), gated `POST /auth/demo`, public `GET /auth/demo-config`, client-side fixtures, three-layer expiry (lazy auth check + 10-min sweeper + `purge-demo` CLI), audit events. Verified by 31-check Server A smoke, Server B slot-cap smoke (503 `DEMO_SLOTS_FULL` + `Retry-After`), and Server C flag-off smoke (demo routes 404, zero demo routes in OpenAPI); dev DB left clean.
+- [x] **T-206/T-240–T-242** — Org plumbing: `get_active_org` (header+membership, superadmin bypass, first-membership fallback), `POST/GET /organizations` (platform admin/superadmin create; creator owner), `GET /organizations/current`, members list/add (owner/admin-gated, audited). Frontend `X-Organization-Id` store synced from `/auth/me` + AppShell switcher + create/picker flows; dashboard no longer 403s for members or superadmins. 21-check role smoke passes; smoke data cleaned.
 - [x] **T-300 – T-304** — Frontend foundation: cleanup/theme, API client (CSRF + error normalization), Query provider, router/guards, auth hooks.
 - [x] **T-307, T-312, T-314, T-330** — Global UX states, premium login page (demo buttons flag-gated), forgot/reset pages, superadmin console (overview/users/admins/workspaces/demo/security tabs).
-- [~] **T-206, T-305, T-306, T-313, T-412, T-420** — Partial: org-context dep awaits first consumer; UI kit subset (no Select/Skeleton/EmptyState/Pagination); app layout topbar-only; register done but invite page awaits T-245; rate-limit/CSRF verified manually, permanent tests await T-400.
+- [~] **T-305, T-306, T-313, T-412, T-420** — Partial: UI kit subset (no Select/Skeleton/EmptyState/Pagination); app layout topbar-only; register done but invite page awaits T-245; rate-limit/CSRF verified manually, permanent tests await T-400.
 
 ## Next recommended tasks (in order)
 
 1. **T-102 (external)** Rotate the previously exposed Aiven DB credential in Aiven and update local `backend/.env`.
 2. **User action:** superadmin credentials are configured in `backend/.env` (`SUPERADMIN_*`, gitignored) and seeded; password was rotated on request (sessions revoked). Start backend (`uvicorn app.main:app`) + frontend (`npm run dev`) for a manual pass. `python -m app.cli seed-superadmin` remains the idempotent re-seed.
-3. **T-240–T-246** Organizations, memberships, invitations (gives T-206 its first consumer and T-313 its invite-accept backend).
+3. **T-243–T-246** Membership role changes + invitations (invite-accept backend for T-313).
 4. **T-250–T-258** Domain APIs (customers/projects/tasks/dashboard/invoices/activity/privacy), then **T-320+** frontend pages and **T-400+** permanent test suite.
 

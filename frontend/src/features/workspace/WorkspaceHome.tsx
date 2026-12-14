@@ -1,19 +1,33 @@
 import { ArrowRight, Building2, ShieldCheck, Sparkles } from "lucide-react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
+import { useQueryClient } from "@tanstack/react-query";
 
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardDescription, CardTitle } from "@/components/ui/Card";
 import { AppShell } from "@/components/layout/AppShell";
 import { useMe } from "@/features/auth/hooks";
+import { CreateOrganization } from "@/features/workspace/CreateOrganization";
+import { setOrganizationId } from "@/lib/api";
 import { usePageTitle } from "@/lib/usePageTitle";
 
 export function WorkspaceHome() {
   usePageTitle("Workspace — BizFlow");
   const { data } = useMe();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const user = data?.user;
   const org = data?.active_organization;
+  const memberships = data?.memberships ?? [];
   const isSuperadmin = user?.platform_role === "superadmin";
+  const canCreateWorkspace =
+    user?.platform_role === "superadmin" || user?.platform_role === "admin";
+
+  const openDashboard = (organizationId: string) => {
+    setOrganizationId(organizationId);
+    void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+    navigate("/dashboard");
+  };
 
   return (
     <AppShell title="Workspace" subtitle={org?.organization_name ?? "No workspace yet"}>
@@ -42,14 +56,15 @@ export function WorkspaceHome() {
                   </Button>
                 </Link>
               )}
-              <Button
-                variant="outline"
-                className="border-white/15 bg-white/5 text-white hover:border-white/30 hover:bg-white/10"
-                icon={<Sparkles className="size-4 text-brand-300" aria-hidden />}
-                disabled
-              >
-                Dashboard coming soon
-              </Button>
+              <Link to="/dashboard">
+                <Button
+                  variant="outline"
+                  className="border-white/15 bg-white/5 text-white hover:border-white/30 hover:bg-white/10"
+                  icon={<Sparkles className="size-4 text-brand-300" aria-hidden />}
+                >
+                  Dashboard
+                </Button>
+              </Link>
             </div>
           </div>
           <img
@@ -65,12 +80,45 @@ export function WorkspaceHome() {
           <div className="flex size-10 items-center justify-center rounded-lg bg-brand-50">
             <Building2 className="size-5 text-brand-600" aria-hidden />
           </div>
-          <CardTitle className="mt-4">{org?.organization_name ?? "Your workspace"}</CardTitle>
+          <CardTitle className="mt-4">Your workspaces</CardTitle>
           <CardDescription>
-            {org
-              ? `Role: ${org.role} · slug: ${org.organization_slug}`
-              : "Create or join an organization to start collaborating."}
+            {memberships.length > 0
+              ? "Switch anytime from the top bar, or open one directly."
+              : canCreateWorkspace
+                ? "You have no workspace yet — create your first one below."
+                : "You are not in a workspace yet. Ask a platform admin or superadmin to add you to one."}
           </CardDescription>
+          {memberships.length > 0 && (
+            <ul className="mt-4 space-y-2">
+              {memberships.map((membership) => (
+                <li
+                  key={membership.organization_id}
+                  className="flex items-center justify-between gap-3 rounded-lg border border-slate-100 px-3 py-2"
+                >
+                  <span className="min-w-0">
+                    <span className="block truncate text-sm font-medium text-slate-800">
+                      {membership.organization_name}
+                    </span>
+                    <span className="block text-xs text-slate-400">
+                      {membership.organization_slug}
+                    </span>
+                  </span>
+                  <span className="flex shrink-0 items-center gap-2">
+                    <Badge variant={membership.role === "owner" ? "brand" : "neutral"}>
+                      {membership.role}
+                    </Badge>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => openDashboard(membership.organization_id)}
+                    >
+                      Open
+                    </Button>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
         </Card>
         <Card>
           <div className="flex size-10 items-center justify-center rounded-lg bg-emerald-50">
@@ -93,6 +141,12 @@ export function WorkspaceHome() {
           </CardDescription>
         </Card>
       </section>
+
+      {canCreateWorkspace && (
+        <section className="mt-6 max-w-xl">
+          <CreateOrganization onCreated={() => navigate("/dashboard")} />
+        </section>
+      )}
     </AppShell>
   );
 }

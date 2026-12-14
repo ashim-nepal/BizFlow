@@ -117,40 +117,80 @@ def get_active_org(
     db: Session = Depends(get_db),
     ctx: AuthContext = Depends(get_auth_context),
 ) -> OrgContext:
-    """Resolve the active organization from the ``X-Organization-Id`` header.
+    """Resolve the active organization for org-scoped endpoints (T-206/T-241).
 
-    Membership is verified server-side — a client-supplied org ID alone
-    never grants access (README §10.4).
+    Resolution order (always membership-verified — a client-supplied org
+    ID alone never grants access, README §10.4):
+
+    1. ``X-Organization-Id`` header + an active membership in that org.
+    2. Superadmin platform bypass: a superadmin may resolve any existing,
+       non-archived org by header (``membership`` is then ``None``).
+    3. No header: fall back to the caller's first active membership, so
+       single-workspace users (and the first workspace of many) Just Work
+       without the client having to know the header contract.
+    4. Otherwise ``403 ORG_REQUIRED`` — the caller has no workspace yet or
+       must pick one (superadmins pick via the header).
     """
     raw_org = request.headers.get(ORG_HEADER, "").strip()
-    if not raw_org:
-        raise ForbiddenError("ORG_REQUIRED", "No organization selected. Choose a workspace and try again.")
-    try:
-        org_id = uuid.UUID(raw_org)
-    except ValueError:
-        raise ForbiddenError("ORG_INVALID", "The selected workspace is invalid.")
 
-    membership = db.execute(
-        select(Membership).where(
-            Membership.organization_id == org_id,
-            Membership.user_id == ctx.user.id,
-            Membership.status == "active",
-        )
-    ).scalars().first()
-    if membership is None:
-        # Non-disclosing: do not reveal whether the org exists (README §10.4).
-        raise ForbiddenError("NOT_A_MEMBER", "You do not have access to this workspace.")
+    membership: Membership | None = None
+    organization: Organization | None = None
 
-    organization = db.get(Organization, org_id)
-    if organization is None or organization.archived_at is not None:
-        raise ForbiddenError("NOT_A_MEMBER", "You do not have access to this workspace.")
+    if raw_org:
+        try:
+            org_id = uuid.UUID(raw_org)
+        except ValueError:
+            raise ForbiddenError("ORG_INVALID", "The selected workspace is invalid.")
+
+        organization = db.get(Organization, org_id)
+        if organization is None or organization.archived_at is not None:
+            # Non-disclosing: do not reveal whether the org exists (§10.4).
+            raise ForbiddenError("NOT_A_MEMBER", "You do not have access to this workspace.")
+
+        membership = db.execute(
+            select(Membership).where(
+                Membership.organization_id == org_id,
+                Membership.user_id == ctx.user.id,
+                Membership.status == "active",
+            )
+        ).scalars().first()
+
+        if membership is None and ctx.user.platform_role == "superadmin":
+            # Platform oversight: superadmins can inspect any workspace.
+            return OrgContext(organization=organization, membership=None, user=ctx.user)
+        if membership is None:
+            raise ForbiddenError("NOT_A_MEMBER", "You do not have access to this workspace.")
+    else:
+        # No header: use the caller's oldest active membership (same
+        # ordering as build_auth_context's active_organization).
+        row = db.execute(
+            select(Membership, Organization)
+            .join(Organization, Organization.id == Membership.organization_id)
+            .where(
+                Membership.user_id == ctx.user.id,
+                Membership.status == "active",
+                Organization.archived_at.is_(None),
+            )
+            .order_by(Membership.created_at.asc())
+            .limit(1)
+        ).first()
+        if row is None:
+            raise ForbiddenError(
+                "ORG_REQUIRED",
+                "No workspace selected. Create or join a workspace and try again.",
+            )
+        membership, organization = row
 
     return OrgContext(organization=organization, membership=membership, user=ctx.user)
 
 
 def require_org_roles(*roles: str):
     def dependency(org: OrgContext = Depends(get_active_org)) -> OrgContext:
-        if org.membership.role not in roles:
+        # Superadmins bypass org-role gates (platform oversight, T-206);
+        # everyone else needs a matching membership role.
+        if org.user.platform_role == "superadmin":
+            return org
+        if org.membership is None or org.membership.role not in roles:
             raise ForbiddenError(
                 "INSUFFICIENT_ROLE",
                 "Your role in this workspace does not allow this action.",
