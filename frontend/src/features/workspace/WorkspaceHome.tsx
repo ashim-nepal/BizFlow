@@ -46,13 +46,13 @@ export function WorkspaceHome() {
               online next — your account, sessions and security settings are already live.
             </p>
             <div className="mt-5 flex flex-wrap gap-3">
-              {isSuperadmin && (
+              {(isSuperadmin || user?.platform_role === "admin") && (
                 <Link to="/admin">
                   <Button
                     icon={<ShieldCheck className="size-4" aria-hidden />}
                     iconPosition="right"
                   >
-                    Superadmin console
+                    {isSuperadmin ? "Superadmin console" : "Admin portal"}
                   </Button>
                 </Link>
               )}

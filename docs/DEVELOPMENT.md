@@ -30,22 +30,48 @@ npm run lint
 npm run build
 ```
 
-## Superadmin control plane (all routes require a superadmin session)
+## Admin portal (two tiers: platform admin + superadmin)
 
-- Users: `GET/POST /api/v1/admin/users`, `GET/PATCH/DELETE /api/v1/admin/users/{id}`,
+Router-level access is `require_platform_admin` (superadmin or admin);
+sensitive actions additionally require superadmin per-endpoint. Platform
+admins can never modify superadmin accounts (`SUPERADMIN_PROTECTED`) or
+grant admin/superadmin roles (`INSUFFICIENT_ROLE`), and — tenant rule
+(T-275) — operate **only inside their own active workspaces**
+(`actor_org_ids`): user/workspace reads outside scope 404, writes require
+a shared workspace, create/provision must target an own workspace, the
+activity feed covers own-workspace events plus the admin's own actions,
+stats/export rows are scoped likewise. Platform-wide analytics
+(`GET /api/v1/admin/analytics`) and `stats`/`analytics` exports are
+superadmin-only; admins use the org dashboard (`GET /api/v1/dashboard`)
+for the workspace they select in the portal Overview tab.
+
+- Users: `GET/POST /api/v1/admin/users`, `GET/PATCH /api/v1/admin/users/{id}`,
   `POST /api/v1/admin/users/{id}/reset-password`,
-  `POST /api/v1/admin/users/{id}/revoke-sessions` — full directory including
-  admins, superadmins and demo accounts. Self-delete/deactivate/role-change and
-  demoting/deleting the last active superadmin are rejected.
-- Workspaces: `GET /api/v1/admin/organizations`,
-  `DELETE /api/v1/admin/organizations/{id}` — destructive delete cascades
-  tenant data in FK order.
-- Demo runtime: `GET/PATCH /api/v1/admin/demo-config`,
-  `POST /api/v1/admin/demo/purge`. TTL and concurrency overrides are stored in
+  `POST /api/v1/admin/users/{id}/revoke-sessions` - full directory including
+  admins, superadmins and demo accounts. Platform admins create standard
+  users only and cannot touch superadmin accounts; self-delete/deactivate/
+  role-change and demoting/deleting the last active superadmin are rejected.
+  `DELETE /api/v1/admin/users/{id}` is superadmin-only.
+- User logs: `GET /api/v1/admin/users/{id}/activity?days=30&action=&page=&page_size=`
+  - one account's audit trail (actor, action, workspace, target, metadata).
+- Workspaces: `GET /api/v1/admin/organizations` (rows enriched with
+  `created_by_id/email/name`, `owner_email`, active `member_count`, and
+  project/customer/invoice/task counts),
+  `GET /api/v1/admin/organizations/{id}` (detail: member roster + last-15
+  org activity), `DELETE /api/v1/admin/organizations/{id}` (superadmin-only;
+  cascades tenant data in FK order).
+- Activity feed: `GET /api/v1/admin/activity?q=&action=&organization_id=&actor_user_id=&days=30&page=&page_size=`
+  - platform-wide audit log (actor/workspace names joined), newest first.
+- Admins: `GET/POST /api/v1/admin/admins`, `PATCH /api/v1/admin/admins/{id}`,
+  `POST /api/v1/admin/admins/{id}/reset-password` (all superadmin-only).
+- Demo runtime: `GET /api/v1/admin/demo-config` (platform admins may read),
+  `PATCH /api/v1/admin/demo-config` + `POST /api/v1/admin/demo/purge`
+  (superadmin-only). TTL and concurrency overrides are stored in
   `platform_settings` (key `demo`); env values remain boot defaults.
-- Password change: `POST /api/v1/admin/account/password` — current password
-  twice, new password three times; revokes all sessions and issues a fresh
-  cookie to the calling device.
+- Password change: `POST /api/v1/admin/account/password` (superadmin-only) -
+  current password twice, new password three times; revokes all sessions
+  and issues a fresh cookie to the calling device. Platform admins use the
+  standard `POST /api/v1/auth/password/change` flow instead.
 - Analytics: `GET /api/v1/admin/analytics?days=7|30|90` — KPIs with
   previous-period deltas, daily timeseries, breakdowns (users by
   role/status, workspaces by type, workspace roles, top audit actions),

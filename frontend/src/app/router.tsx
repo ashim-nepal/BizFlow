@@ -5,7 +5,7 @@ import { ErrorBoundary } from "@/components/feedback/ErrorBoundary";
 import { ForbiddenPage, NotFoundPage } from "@/components/feedback/ErrorPages";
 import { ToastProvider } from "@/components/ui/Toast";
 import { AdminConsolePage } from "@/features/admin/AdminConsolePage";
-import { RedirectIfAuthed, RequireAuth, RequireSuperadmin } from "@/features/auth/guards";
+import { RedirectIfAuthed, RequireAuth, RequirePlatformAdmin } from "@/features/auth/guards";
 import { ForgotPasswordPage } from "@/features/auth/ForgotPasswordPage";
 import { LoginPage } from "@/features/auth/LoginPage";
 import { RegisterPage } from "@/features/auth/RegisterPage";
@@ -20,8 +20,10 @@ const queryClient = new QueryClient({
       // Never retry client errors (401/403/404/409/422) — only transient failures.
       retry: (failureCount, error) =>
         !(error instanceof ApiError && error.status > 0 && error.status < 500) && failureCount < 2,
-      refetchOnWindowFocus: false,
-      staleTime: 30_000,
+      // Quick refresh (T-338): short staleness + refetch on window focus so
+      // lists never show stale data; mutations additionally invalidate.
+      refetchOnWindowFocus: true,
+      staleTime: 10_000,
     },
     mutations: { retry: false },
   },
@@ -60,8 +62,8 @@ export function AppRouter() {
                 <Route path="/dashboard" element={<DashboardPage />} />
               </Route>
 
-              {/* Superadmin console */}
-              <Route element={<RequireSuperadmin />}>
+              {/* Admin portal (platform admins + superadmins; sensitive actions superadmin-only) */}
+              <Route element={<RequirePlatformAdmin />}>
                 <Route path="/admin" element={<AdminConsolePage />} />
               </Route>
 

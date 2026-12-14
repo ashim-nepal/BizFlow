@@ -157,6 +157,60 @@ export interface AdminOrg {
   member_count: number;
   created_at: string;
   archived_at: string | null;
+  created_by_id: string | null;
+  created_by_email: string | null;
+  created_by_name: string | null;
+  owner_email: string | null;
+  project_count: number;
+  customer_count: number;
+  invoice_count: number;
+  task_count: number;
+}
+
+export interface AdminOrgMember {
+  user_id: string;
+  email: string;
+  full_name: string;
+  platform_role: string;
+  role: string;
+  status: string;
+  created_at: string;
+}
+
+export interface AdminActivityEntry {
+  id: string;
+  action: string;
+  actor_user_id: string | null;
+  actor_email: string | null;
+  actor_name: string | null;
+  organization_id: string | null;
+  organization_name: string | null;
+  target_type: string | null;
+  target_id: string | null;
+  created_at: string;
+  metadata: Record<string, unknown> | null;
+}
+
+export interface AdminActivityList {
+  items: AdminActivityEntry[];
+  total: number;
+  page: number;
+  page_size: number;
+}
+
+export interface AdminActivityQuery {
+  q?: string;
+  action?: string;
+  organization_id?: string;
+  actor_user_id?: string;
+  days?: number;
+  page?: number;
+  page_size?: number;
+}
+
+export interface AdminOrgDetail extends AdminOrg {
+  members: AdminOrgMember[];
+  recent_activity: AdminActivityEntry[];
 }
 
 export interface AdminOrgList {

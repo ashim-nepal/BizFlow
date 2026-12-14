@@ -32,6 +32,18 @@ export function RequireSuperadmin() {
   return <Outlet />;
 }
 
+/** Platform-admin area (admin + superadmin) — the admin portal (T-272). */
+export function RequirePlatformAdmin() {
+  const { data, isLoading, isError } = useMe();
+
+  if (isLoading) return <FullScreenLoader />;
+  if (isError || !data) return <Navigate to="/login" replace />;
+  if (data.user.platform_role !== "admin" && data.user.platform_role !== "superadmin") {
+    return <Navigate to="/forbidden" replace />;
+  }
+  return <Outlet />;
+}
+
 /** Keeps signed-in users off the login/register pages. */
 export function RedirectIfAuthed({ children }: { children: React.ReactNode }) {
   const { data, isLoading } = useMe();

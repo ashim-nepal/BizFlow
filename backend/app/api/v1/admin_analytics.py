@@ -1,10 +1,10 @@
-"""Superadmin analytics + export API (T-270, T-271).
+"""Admin analytics + export API (T-270, T-271; tiers T-272).
 
 ``GET /admin/analytics`` feeds the graphical dashboard; ``GET /admin/export``
 streams the same underlying data in CSV / JSON / XLSX / PDF.  Both are
-superadmin-only.  Exports are rate-limited and audited, and every export
-uses the same row builders as the dashboard so the file and the screen
-can never disagree.
+platform-admin tier (admin + superadmin).  Exports are rate-limited and
+audited, and every export uses the same row builders as the dashboard so
+the file and the screen can never disagree.
 """
 
 import logging
@@ -12,8 +12,9 @@ import logging
 from fastapi import APIRouter, Depends, Query, Request, Response, status
 from sqlalchemy.orm import Session
 
-from app.api.deps import require_superadmin
+from app.api.deps import actor_org_ids, require_platform_admin
 from app.core.database import get_db
+from app.core.errors import ForbiddenError
 from app.core.rate_limit import limiter
 from app.models import User
 from app.schemas.admin_analytics import AdminAnalyticsOut
@@ -26,7 +27,7 @@ logger = logging.getLogger("bizflow.admin.analytics")
 router = APIRouter(
     prefix="/admin",
     tags=["admin"],
-    dependencies=[Depends(require_superadmin)],
+    dependencies=[Depends(require_platform_admin)],
 )
 
 
@@ -38,7 +39,15 @@ router = APIRouter(
 def admin_analytics(
     days: int = Query(default=30, ge=7, le=90),
     db: Session = Depends(get_db),
+    actor: User = Depends(require_platform_admin),
 ) -> AdminAnalyticsOut:
+    # Tenant rule (T-275): platform-wide analytics are superadmin-only;
+    # platform admins get their selected workspace's dashboard instead.
+    if actor.platform_role != "superadmin":
+        raise ForbiddenError(
+            "INSUFFICIENT_ROLE",
+            "Platform analytics are available to superadmins. Use your workspace dashboard instead.",
+        )
     return build_analytics(db, days)
 
 
@@ -55,8 +64,16 @@ def admin_export(
     days: int = Query(default=30, ge=1, le=365),
     action: str | None = Query(default=None, max_length=64),
     db: Session = Depends(get_db),
-    actor: User = Depends(require_superadmin),
+    actor: User = Depends(require_platform_admin),
 ) -> Response:
+    # Tenant scope (T-275): platform admins export only their own
+    # workspaces' rows; platform-wide stats/analytics exports are denied.
+    org_ids = actor_org_ids(db, actor)
+    if org_ids is not None and resource in ("stats", "analytics"):
+        raise ForbiddenError(
+            "INSUFFICIENT_ROLE",
+            "Platform-wide exports are available to superadmins only.",
+        )
     export = build_export(
         resource,
         format,
@@ -67,6 +84,8 @@ def admin_export(
         is_demo=is_demo,
         is_active=is_active,
         action=action,
+        org_ids=sorted(org_ids) if org_ids is not None else None,
+        actor_user_id=actor.id,
     )
 
     write_audit(

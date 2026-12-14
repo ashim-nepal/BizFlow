@@ -1,4 +1,4 @@
-import { Building2, ChevronLeft, ChevronRight, Search, Trash2 } from "lucide-react";
+import { Building2, ChevronLeft, ChevronRight, Eye, Search, Trash2 } from "lucide-react";
 import { useMemo, useState, type FormEvent } from "react";
 
 import { PageLoading } from "@/components/layout/AppShell";
@@ -9,21 +9,192 @@ import { Card } from "@/components/ui/Card";
 import { Dialog } from "@/components/ui/Dialog";
 import { Input } from "@/components/ui/Input";
 import { useToast } from "@/components/ui/toast-context";
-import { useAdminOrganizations, useDeleteOrganization } from "@/features/admin/hooks";
+import {
+  useAdminOrganization,
+  useAdminOrganizations,
+  useDeleteOrganization,
+} from "@/features/admin/hooks";
 import { ExportMenu } from "@/features/admin/ExportMenu";
+import { useMe } from "@/features/auth/hooks";
 import { CreateOrganization } from "@/features/workspace/CreateOrganization";
 import { errorMessage } from "@/lib/errors";
 import { logError } from "@/lib/logger";
+import { useDebouncedValue } from "@/lib/useDebouncedValue";
 import type { AdminOrg, AdminOrgQuery } from "@/lib/types";
 
 const PAGE_SIZE = 20;
 
+function formatDate(value: string): string {
+  return new Date(value).toLocaleDateString();
+}
+
+function formatDateTime(value: string): string {
+  return new Date(value).toLocaleString();
+}
+
+function relativeTime(value: string): string {
+  const diff = Date.now() - new Date(value).getTime();
+  const minutes = Math.floor(diff / 60_000);
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  if (days < 30) return `${days}d ago`;
+  return formatDate(value);
+}
+
+/** Full workspace view (T-273): creator, owner, members, tenant counts, activity. */
+function OrgDetailDialog({
+  orgId,
+  onClose,
+}: {
+  orgId: string | null;
+  onClose: () => void;
+}) {
+  const detail = useAdminOrganization(orgId);
+  const org = detail.data;
+
+  return (
+    <Dialog
+      open={orgId !== null}
+      onClose={onClose}
+      title={org ? org.name : "Workspace"}
+      description={org ? org.slug : undefined}
+      size="lg"
+      footer={
+        <Button variant="outline" onClick={onClose}>
+          Close
+        </Button>
+      }
+    >
+      {detail.isLoading ? (
+        <p className="py-8 text-center text-sm text-slate-400">Loading workspace…</p>
+      ) : detail.isError || !org ? (
+        <Alert variant="error">Couldn't load this workspace. Refresh and try again.</Alert>
+      ) : (
+        <div className="space-y-5">
+          <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm sm:grid-cols-3">
+            <div>
+              <dt className="text-xs font-semibold tracking-wide text-slate-400 uppercase">Created by</dt>
+              <dd className="mt-0.5 font-medium text-slate-800">
+                {org.created_by_name ?? org.created_by_email ?? "—"}
+              </dd>
+              {org.created_by_email && org.created_by_name && (
+                <dd className="text-xs text-slate-500">{org.created_by_email}</dd>
+              )}
+            </div>
+            <div>
+              <dt className="text-xs font-semibold tracking-wide text-slate-400 uppercase">Created</dt>
+              <dd className="mt-0.5 font-medium text-slate-800">{formatDateTime(org.created_at)}</dd>
+            </div>
+            <div>
+              <dt className="text-xs font-semibold tracking-wide text-slate-400 uppercase">Owner</dt>
+              <dd className="mt-0.5 font-medium text-slate-800">{org.owner_email ?? "—"}</dd>
+            </div>
+            <div>
+              <dt className="text-xs font-semibold tracking-wide text-slate-400 uppercase">Members</dt>
+              <dd className="mt-0.5 font-medium text-slate-800">{org.member_count}</dd>
+            </div>
+            <div>
+              <dt className="text-xs font-semibold tracking-wide text-slate-400 uppercase">Projects</dt>
+              <dd className="mt-0.5 font-medium text-slate-800">{org.project_count}</dd>
+            </div>
+            <div>
+              <dt className="text-xs font-semibold tracking-wide text-slate-400 uppercase">Customers · Invoices · Tasks</dt>
+              <dd className="mt-0.5 font-medium text-slate-800">
+                {org.customer_count} · {org.invoice_count} · {org.task_count}
+              </dd>
+            </div>
+          </dl>
+
+          <div>
+            <p className="mb-2 text-sm font-semibold text-slate-800">Members</p>
+            {org.members.length === 0 ? (
+              <p className="text-sm text-slate-400">No members yet.</p>
+            ) : (
+              <div className="max-h-56 overflow-y-auto rounded-lg border border-slate-100">
+                <table className="w-full text-left text-sm">
+                  <thead>
+                    <tr className="border-b border-slate-100 bg-slate-50/80 text-xs font-semibold tracking-wide text-slate-500 uppercase">
+                      <th className="px-4 py-2">Member</th>
+                      <th className="px-4 py-2">Role</th>
+                      <th className="px-4 py-2">Status</th>
+                      <th className="px-4 py-2">Joined</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {org.members.map((member) => (
+                      <tr key={member.user_id}>
+                        <td className="px-4 py-2">
+                          <p className="font-medium text-slate-800">{member.full_name}</p>
+                          <p className="text-xs text-slate-500">{member.email}</p>
+                        </td>
+                        <td className="px-4 py-2">
+                          <Badge variant={member.role === "owner" ? "brand" : "neutral"}>
+                            {member.role}
+                          </Badge>
+                        </td>
+                        <td className="px-4 py-2">
+                          <Badge variant={member.status === "active" ? "success" : "danger"} dot>
+                            {member.status}
+                          </Badge>
+                        </td>
+                        <td className="px-4 py-2 text-xs text-slate-500">
+                          {formatDate(member.created_at)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
+          <div>
+            <p className="mb-2 text-sm font-semibold text-slate-800">Recent activity</p>
+            {org.recent_activity.length === 0 ? (
+              <p className="text-sm text-slate-400">No recorded activity yet.</p>
+            ) : (
+              <ul className="space-y-1.5">
+                {org.recent_activity.map((entry) => (
+                  <li key={entry.id} className="flex items-center justify-between gap-3 text-xs">
+                    <span className="min-w-0 truncate text-slate-700">
+                      {entry.action.replace(/_/g, " ")}
+                      {entry.actor_email && (
+                        <span className="text-slate-400"> · {entry.actor_email}</span>
+                      )}
+                    </span>
+                    <span className="shrink-0 text-slate-400">{relativeTime(entry.created_at)}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </div>
+      )}
+    </Dialog>
+  );
+}
+
 export function OrganizationsTab() {
   const toast = useToast();
+  const me = useMe();
+  const isSuperadmin = me.data?.user.platform_role === "superadmin";
   const [searchInput, setSearchInput] = useState("");
   const [q, setQ] = useState("");
   const [page, setPage] = useState(1);
   const [deleteTarget, setDeleteTarget] = useState<AdminOrg | null>(null);
+  const [detailId, setDetailId] = useState<string | null>(null);
+
+  // Live search (T-338): typing updates results automatically (debounced).
+  const debouncedSearch = useDebouncedValue(searchInput.trim(), 300);
+  const [prevDebounced, setPrevDebounced] = useState(debouncedSearch);
+  if (debouncedSearch !== prevDebounced) {
+    setPrevDebounced(debouncedSearch);
+    setQ(debouncedSearch);
+    setPage(1);
+  }
 
   const params = useMemo<AdminOrgQuery>(
     () => ({ q: q || undefined, page, page_size: PAGE_SIZE }),
@@ -34,9 +205,7 @@ export function OrganizationsTab() {
   const deleteOrg = useDeleteOrganization();
 
   const onSearch = (event: FormEvent) => {
-    event.preventDefault();
-    setPage(1);
-    setQ(searchInput.trim());
+    event.preventDefault(); // live search handles updates; Enter just submits
   };
 
   const onDelete = async () => {
@@ -89,9 +258,6 @@ export function OrganizationsTab() {
             placeholder="Search by workspace name or slug"
             icon={<Search className="size-4" aria-hidden />}
           />
-          <Button type="submit" variant="secondary">
-            Search
-          </Button>
         </form>
       </Card>
 
@@ -101,12 +267,18 @@ export function OrganizationsTab() {
 
       <Card padded={false} className="overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[760px] text-left text-sm">
+          <table className="w-full min-w-[1080px] text-left text-sm">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50/80 text-xs font-semibold tracking-wide text-slate-500 uppercase">
                 <th className="px-5 py-3">Workspace</th>
                 <th className="px-4 py-3">Type</th>
+                <th className="px-4 py-3">Created by</th>
+                <th className="px-4 py-3">Owner</th>
                 <th className="px-4 py-3">Members</th>
+                <th className="px-4 py-3">Projects</th>
+                <th className="px-4 py-3">Customers</th>
+                <th className="px-4 py-3">Invoices</th>
+                <th className="px-4 py-3">Tasks</th>
                 <th className="px-4 py-3">Created</th>
                 <th className="px-5 py-3 text-right">Actions</th>
               </tr>
@@ -115,15 +287,22 @@ export function OrganizationsTab() {
               {items.map((org) => (
                 <tr key={org.id} className="transition-colors hover:bg-slate-50/60">
                   <td className="px-5 py-3.5">
-                    <div className="flex items-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => setDetailId(org.id)}
+                      className="flex items-center gap-2.5 text-left"
+                      title="View workspace details"
+                    >
                       <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-600">
                         <Building2 className="size-4" aria-hidden />
                       </span>
-                      <div>
-                        <p className="font-semibold text-slate-900">{org.name}</p>
-                        <p className="font-mono text-xs text-slate-500">{org.slug}</p>
-                      </div>
-                    </div>
+                      <span>
+                        <span className="block font-semibold text-slate-900 hover:text-brand-700">
+                          {org.name}
+                        </span>
+                        <span className="block font-mono text-xs text-slate-500">{org.slug}</span>
+                      </span>
+                    </button>
                   </td>
                   <td className="px-4 py-3.5">
                     <div className="flex flex-wrap gap-1.5">
@@ -135,25 +314,54 @@ export function OrganizationsTab() {
                       {org.archived_at && <Badge variant="danger">Archived</Badge>}
                     </div>
                   </td>
-                  <td className="px-4 py-3.5 text-slate-700">{org.member_count}</td>
-                  <td className="px-4 py-3.5 text-xs text-slate-500">
-                    {new Date(org.created_at).toLocaleDateString()}
+                  <td className="px-4 py-3.5">
+                    {org.created_by_name || org.created_by_email ? (
+                      <>
+                        <p className="text-slate-700">{org.created_by_name ?? "—"}</p>
+                        {org.created_by_name && org.created_by_email && (
+                          <p className="text-xs text-slate-400">{org.created_by_email}</p>
+                        )}
+                      </>
+                    ) : (
+                      <span className="text-xs text-slate-400">—</span>
+                    )}
                   </td>
-                  <td className="px-5 py-3.5 text-right">
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => setDeleteTarget(org)}
-                      aria-label={`Delete ${org.name}`}
-                      title="Delete workspace"
-                      icon={<Trash2 className="size-4 text-red-500" aria-hidden />}
-                    />
+                  <td className="px-4 py-3.5 text-xs text-slate-600">{org.owner_email ?? "—"}</td>
+                  <td className="px-4 py-3.5 text-slate-700">{org.member_count}</td>
+                  <td className="px-4 py-3.5 text-slate-700">{org.project_count}</td>
+                  <td className="px-4 py-3.5 text-slate-700">{org.customer_count}</td>
+                  <td className="px-4 py-3.5 text-slate-700">{org.invoice_count}</td>
+                  <td className="px-4 py-3.5 text-slate-700">{org.task_count}</td>
+                  <td className="px-4 py-3.5 text-xs whitespace-nowrap text-slate-500">
+                    {formatDate(org.created_at)}
+                  </td>
+                  <td className="px-5 py-3.5">
+                    <div className="flex justify-end gap-1">
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => setDetailId(org.id)}
+                        aria-label={`View ${org.name}`}
+                        title="View workspace details"
+                        icon={<Eye className="size-4" aria-hidden />}
+                      />
+                      {isSuperadmin && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => setDeleteTarget(org)}
+                          aria-label={`Delete ${org.name}`}
+                          title="Delete workspace"
+                          icon={<Trash2 className="size-4 text-red-500" aria-hidden />}
+                        />
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))}
               {items.length === 0 && (
                 <tr>
-                  <td colSpan={5} className="px-5 py-10 text-center text-sm text-slate-500">
+                  <td colSpan={11} className="px-5 py-10 text-center text-sm text-slate-500">
                     No workspaces match this search.
                   </td>
                 </tr>
@@ -220,6 +428,8 @@ export function OrganizationsTab() {
           <strong>{deleteTarget?.name}</strong>, along with all memberships. User accounts are kept.
         </Alert>
       </Dialog>
+
+      <OrgDetailDialog orgId={detailId} onClose={() => setDetailId(null)} />
     </div>
   );
 }
