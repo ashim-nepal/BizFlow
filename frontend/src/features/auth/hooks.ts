@@ -1,6 +1,7 @@
+import { useEffect } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { api, resetCsrfToken } from "@/lib/api";
+import { api, getOrganizationId, resetCsrfToken, setOrganizationId } from "@/lib/api";
 import { ApiError, errorMessage } from "@/lib/errors";
 import type { AuthContext, PublicDemoConfig } from "@/lib/types";
 
@@ -21,13 +22,32 @@ async function fetchMe(): Promise<AuthContext | null> {
 }
 
 export function useMe() {
-  return useQuery({
+  const query = useQuery({
     queryKey: authKeys.me,
     queryFn: fetchMe,
     staleTime: 60_000,
     retry: (failureCount, error) =>
       !(error instanceof ApiError && error.status < 500) && failureCount < 2,
   });
+
+  // Keep the X-Organization-Id selection in sync with the signed-in user's
+  // verified memberships (T-241): default to the active (first) workspace,
+  // drop a stale selection the user no longer belongs to. Superadmins may
+  // keep any selected workspace (platform bypass on the backend).
+  const me = query.data;
+  useEffect(() => {
+    if (!me) return;
+    const ids = me.memberships.map((m) => m.organization_id);
+    const current = getOrganizationId();
+    const isSuperadmin = me.user.platform_role === "superadmin";
+    if (current && !ids.includes(current) && !isSuperadmin) {
+      setOrganizationId(me.active_organization?.organization_id ?? ids[0] ?? null);
+    } else if (!current) {
+      setOrganizationId(me.active_organization?.organization_id ?? ids[0] ?? null);
+    }
+  }, [me]);
+
+  return query;
 }
 
 export function useLogin() {
@@ -51,6 +71,7 @@ export function useLogout() {
     },
     onSettled: () => {
       resetCsrfToken();
+      setOrganizationId(null);
       qc.setQueryData(authKeys.me, null);
       qc.clear();
     },

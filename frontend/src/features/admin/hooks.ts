@@ -7,6 +7,7 @@ import {
 
 import { api } from "@/lib/api";
 import type {
+  AdminAnalytics,
   AdminDemoConfig,
   AdminDemoConfigUpdateInput,
   AdminDemoPurgeResult,
@@ -34,7 +35,23 @@ export const adminKeys = {
   users: (params: AdminUserQuery) => ["admin", "users", params] as const,
   user: (id: string) => ["admin", "user", id] as const,
   orgs: (params: AdminOrgQuery) => ["admin", "orgs", params] as const,
+  analytics: (days: number) => ["admin", "analytics", days] as const,
 };
+
+/** Dashboard KPIs / timeseries / breakdowns (T-270). */
+export function useAdminAnalytics(days = 30) {
+  return useQuery({
+    queryKey: adminKeys.analytics(days),
+    queryFn: async () => {
+      const { data } = await api.get<AdminAnalytics>("/admin/analytics", {
+        params: { days },
+      });
+      return data;
+    },
+    refetchInterval: 60_000,
+    placeholderData: keepPreviousData,
+  });
+}
 
 export function useAdminStats() {
   return useQuery({

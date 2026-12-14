@@ -42,6 +42,37 @@ export function resetCsrfToken(): void {
   csrfToken = null;
 }
 
+// ---------------------------------------------------------------------------
+// Active organization (T-206/T-241): sent as X-Organization-Id on API calls.
+// The backend always verifies membership server-side; this only *selects*
+// which verified workspace org-scoped endpoints act on. Superadmins may
+// select any workspace (platform bypass); members only their own.
+// ---------------------------------------------------------------------------
+
+const ORG_STORAGE_KEY = "bizflow:orgId";
+
+let organizationId: string | null = (() => {
+  try {
+    return localStorage.getItem(ORG_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+})();
+
+export function getOrganizationId(): string | null {
+  return organizationId;
+}
+
+export function setOrganizationId(id: string | null): void {
+  organizationId = id;
+  try {
+    if (id) localStorage.setItem(ORG_STORAGE_KEY, id);
+    else localStorage.removeItem(ORG_STORAGE_KEY);
+  } catch {
+    /* storage unavailable (private mode) — in-memory value still applies */
+  }
+}
+
 export const api = axios.create({
   baseURL: `${env.apiUrl}/api/v1`,
   withCredentials: true,
@@ -57,15 +88,28 @@ api.interceptors.request.use(async (config) => {
     const token = await ensureCsrfToken();
     config.headers.set("X-CSRF-Token", token);
   }
+  if (organizationId && !config.headers.has("X-Organization-Id")) {
+    config.headers.set("X-Organization-Id", organizationId);
+  }
   return config;
 });
 
-function parseError(error: AxiosError): ApiError {
+async function parseError(error: AxiosError): Promise<ApiError> {
   const response = error.response;
   if (!response) {
     return new ApiError(0, "NETWORK_ERROR", "We couldn't reach the server.");
   }
-  const body = response.data as
+  // Blob responses (file downloads) carry the same JSON error envelope —
+  // read it back so exports surface a friendly message, not "Object".
+  let raw: unknown = response.data;
+  if (typeof Blob !== "undefined" && raw instanceof Blob) {
+    try {
+      raw = JSON.parse(await raw.text());
+    } catch {
+      raw = undefined;
+    }
+  }
+  const body = raw as
     | { error?: { code?: string; message?: string; details?: ApiErrorDetail[]; request_id?: string; retry_after?: number } }
     | undefined;
   const envelope = body?.error;
@@ -85,7 +129,7 @@ api.interceptors.response.use(
   (response) => response,
   async (error: AxiosError) => {
     const config = error.config as RetriableConfig | undefined;
-    const apiError = parseError(error);
+    const apiError = await parseError(error);
 
     // One-shot CSRF recovery: refresh the token and replay the request.
     if (

@@ -46,6 +46,29 @@ npm run build
 - Password change: `POST /api/v1/admin/account/password` — current password
   twice, new password three times; revokes all sessions and issues a fresh
   cookie to the calling device.
+- Analytics: `GET /api/v1/admin/analytics?days=7|30|90` — KPIs with
+  previous-period deltas, daily timeseries, breakdowns (users by
+  role/status, workspaces by type, workspace roles, top audit actions),
+  recent activity feed, demo-capacity gauge.
+- Export: `GET /api/v1/admin/export?resource=users|organizations|activity|stats|analytics&format=csv|json|xlsx|pdf` —
+  filters mirror the list endpoints (search, role, demo/status, days,
+  action); rate-limited (30/min), audited (`ADMIN_DATA_EXPORTED`), returned
+  as a file (utf-8-sig CSV, openpyxl XLSX, ReportLab PDF; 50k row cap).
+- Org dashboard: `GET /api/v1/dashboard` — workspace summary for the active
+  organization (`X-Organization-Id` header, membership-verified): project and
+  customer totals, open/overdue/due-soon (7-day) tasks, pending + overdue
+  invoice counts, project/task status distributions, due-soon and overdue task
+  lists, and the recent org audit activity feed (latest 15).
+- Organizations: `POST /api/v1/organizations` (platform admin/superadmin
+  only; creator becomes owner), `GET /api/v1/organizations` (my workspaces),
+  `GET /api/v1/organizations/current`, `GET /api/v1/organizations/current/members`,
+  `POST /api/v1/organizations/current/members` (owner/admin or superadmin
+  includes an existing user). Org resolution (`get_active_org`): header +
+  active membership → superadmin bypass by header → first-membership
+  fallback → 403 `ORG_REQUIRED`. The frontend stores the selection
+  (`bizflow:orgId`), syncs it from `GET /auth/me`, and sends
+  `X-Organization-Id` on every API call; superadmins get a workspace
+  picker on the dashboard when they have no membership.
 
 ## Database note
 
