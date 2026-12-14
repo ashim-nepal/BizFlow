@@ -93,8 +93,12 @@
 - [x] **T-223** `PATCH /admin/admins/{id}` activate/deactivate; deactivation revokes sessions; audit.
 - [x] **T-224** Admin reset-password endpoint/action (superadmin only) with session revocation.
 - [x] **T-225** `GET /admin/stats` platform counters (users, orgs, active demos, expired-unswept demos).
-- [x] **T-226** `GET /admin/demo-config` effective demo settings; (stretch) runtime toggle endpoint with safe persistence.
+- [x] **T-226** `GET /admin/demo-config` effective demo settings; `PATCH /admin/demo-config` runtime TTL/cap overrides persisted in `platform_settings` (env remains boot default).
 - [x] **T-227** Admin/superadmin provision-user flow: create permanent user in org (or invite) with `created_by` linkage; audit `USER_PROVISIONED`.
+- [x] **T-228** Full user directory: paginated/searchable list with role/type/status filters, user detail, create any role, update name/role/status/demo expiry, delete any account (self/last-superadmin protected), reset password (including self), revoke sessions; audit every mutation.
+- [x] **T-229** Organization directory: paginated/searchable list with member counts; destructive workspace delete cascades tenant data in FK order and detaches export jobs; audit `ADMIN_ORGANIZATION_DELETED`.
+- [x] **T-238** Runtime demo controls: superadmin-editable TTL (30–120 min in UI) and concurrency cap, optional re-timing of live demos (`apply_to_active`), and force-purge of all demo accounts; effective settings cached per process.
+- [x] **T-239** Superadmin self password change with deliberate friction (current password twice, new password three times), full session revocation plus fresh cookie, and `SUPERADMIN_PASSWORD_CHANGED` audit.
 
 ### 2.4 Demo system (removable module)
 
@@ -175,7 +179,7 @@
 
 ### 3.4 Admin & demo UX
 
-- [x] **T-330** Superadmin console `/admin`: admins tab (list/create/deactivate/reset), stats tab, demo settings read-only tab.
+- [x] **T-330** Superadmin console `/admin`: overview stats, full user directory (create/edit/delete/reset/revoke), administrators tab, workspaces tab with destructive delete, editable demo settings (TTL/cap/purge), and security tab for self password change.
 - [ ] **T-331** Fixed-position demo countdown timer (top bar, `z-50`, app-shell offset via `--demo-banner-h` so it never overlaps content; amber ≤5min, red ≤1min) + `useDemoSession` hook; on expiry wipe browser demo storage and redirect to friendly demo-ended screen with restart CTA.
 - [ ] **T-332** Frontend feature flags/guards for demo mode (`VITE_DEMO_MODE` + backend capability) so demo UI disappears cleanly when disabled.
 - [ ] **T-333** Demo data layer: `demoStorage.ts` (namespaced `bizflow:demo:<orgId>` localStorage/IndexedDB, size caps 1MB JSON / 2MB file / 10MB total, quota fallback, wipe helpers) + `DemoDataProvider` that swaps the API data layer only when `me.is_demo`; fixture load on demo start.

@@ -1,8 +1,8 @@
 """Demo account lifecycle service (T-231, T-234, T-237).
 
 Hard rules (``docs/DEMO_ACCOUNTS.md`` §1):
-  * 40-minute lifetime, server-enforced.
-  * ``DEMO_MAX_ACTIVE`` concurrency cap under a Postgres advisory lock.
+  * Configurable TTL (30–120 min, default 40), server-enforced.
+  * Configurable concurrency cap under a Postgres advisory lock.
   * ~4 identity rows + 2 audit events per demo — zero showcase rows.
 
 All purges are set-based (no row-by-row loops) inside the caller's
@@ -16,13 +16,13 @@ import time
 from datetime import datetime, timedelta
 from typing import NamedTuple
 
-from sqlalchemy import delete, func, select, text
+from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.errors import AppError
 from app.core.security import generate_token, hash_password
-from app.models import Membership, Organization, User, UserSession
+from app.models import Membership, Organization, PlatformSetting, User, UserSession
 from app.models.base import utcnow
 from app.services.audit import write_audit
 from app.services.sessions import create_session
@@ -39,6 +39,76 @@ _SLOT_LOCK_KEY = 764_230_001
 _CONFIG_CACHE_TTL_SECONDS = 30.0
 _config_cache: dict | None = None
 _config_cache_at = 0.0
+
+# Runtime overrides live in platform_settings under this key (T-238).
+_SETTINGS_KEY = "demo"
+
+
+# --------------------------------------------------------------------------
+# Runtime demo settings (superadmin-editable TTL & capacity)
+# --------------------------------------------------------------------------
+
+
+def _demo_overrides(db: Session) -> dict:
+    row = db.get(PlatformSetting, _SETTINGS_KEY)
+    return dict(row.value) if row is not None and row.value else {}
+
+
+def get_effective_settings(db: Session) -> dict:
+    """Env defaults merged with superadmin overrides (DB wins)."""
+    overrides = _demo_overrides(db)
+    return {
+        "enabled": settings.demo_mode_enabled,
+        "ttl_minutes": int(overrides.get("ttl_minutes", settings.demo_account_ttl_minutes)),
+        "max_active": int(overrides.get("max_active", settings.demo_max_active)),
+        # Per-IP limiting is applied by the route decorator at import time,
+        # so this value is effectively boot-time (shown read-only in the UI).
+        "max_per_ip_per_hour": int(
+            overrides.get("max_per_ip_per_hour", settings.demo_max_per_ip_per_hour)
+        ),
+    }
+
+
+def update_demo_settings(
+    db: Session,
+    *,
+    actor_id,
+    ttl_minutes: int | None = None,
+    max_active: int | None = None,
+    apply_to_active: bool = False,
+) -> dict:
+    """Persist overrides; optionally re-time every live demo to the new TTL."""
+    overrides = _demo_overrides(db)
+    if ttl_minutes is not None:
+        overrides["ttl_minutes"] = int(ttl_minutes)
+    if max_active is not None:
+        overrides["max_active"] = int(max_active)
+
+    row = db.get(PlatformSetting, _SETTINGS_KEY)
+    if row is None:
+        db.add(PlatformSetting(key=_SETTINGS_KEY, value=overrides, updated_by=actor_id))
+    else:
+        row.value = overrides
+        row.updated_by = actor_id
+
+    db.flush()
+    effective = get_effective_settings(db)
+
+    if apply_to_active:
+        # Give every live demo a fresh window of the newly configured length.
+        db.execute(
+            update(User)
+            .where(
+                User.is_demo.is_(True),
+                User.expires_at.is_not(None),
+                User.expires_at > utcnow(),
+            )
+            .values(expires_at=utcnow() + timedelta(minutes=effective["ttl_minutes"]))
+        )
+
+    invalidate_config_cache()
+    db.flush()
+    return effective
 
 
 class DemoCreation(NamedTuple):
@@ -112,10 +182,11 @@ def create_demo_session(
     """
     db.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": _SLOT_LOCK_KEY})
 
-    if count_active(db) >= settings.demo_max_active:
+    effective = get_effective_settings(db)
+    if count_active(db) >= effective["max_active"]:
         raise _slots_full_error(db)
 
-    ttl_seconds = settings.demo_account_ttl_minutes * 60
+    ttl_seconds = effective["ttl_minutes"] * 60
     expires_at = utcnow() + timedelta(seconds=ttl_seconds)
     suffix = secrets.token_hex(4)
 
@@ -243,6 +314,40 @@ def purge_expired(db: Session) -> int:
     return purged
 
 
+def purge_all_demos(db: Session) -> int:
+    """Force-delete every demo account, expired or still live (superadmin).
+
+    Same set-based purge shape as :func:`purge_expired` but without the
+    expiry predicate, so a superadmin can reclaim all 50 slots instantly.
+    """
+    demo_ids = select(User.id).where(User.is_demo.is_(True))
+
+    db.execute(delete(UserSession).where(UserSession.user_id.in_(demo_ids)))
+    db.execute(delete(Membership).where(Membership.user_id.in_(demo_ids)))
+    purged = int(
+        db.execute(delete(User).where(User.is_demo.is_(True))).rowcount
+    )
+    db.execute(
+        delete(Organization).where(
+            Organization.is_demo.is_(True),
+            ~select(Membership)
+            .where(Membership.organization_id == Organization.id)
+            .exists(),
+        )
+    )
+    if purged:
+        write_audit(
+            db,
+            action="DEMO_ACCOUNTS_PURGED",
+            target_type="demo",
+            metadata={"purged": purged, "scope": "all"},
+        )
+        invalidate_config_cache()
+        logger.info("Force-purged %d demo account(s)", purged)
+    db.flush()
+    return purged
+
+
 # --------------------------------------------------------------------------
 # Public capability probe (T-237) — 1 cached count per 30 s
 # --------------------------------------------------------------------------
@@ -266,8 +371,9 @@ def get_demo_config(db: Session) -> dict:
     if _config_cache is not None and now - _config_cache_at < _CONFIG_CACHE_TTL_SECONDS:
         return _config_cache
 
+    effective = get_effective_settings(db)
     active = count_active(db)
-    max_active = settings.demo_max_active
+    max_active = effective["max_active"]
     slots_free = active < max_active
 
     retry_after: int | None = None
@@ -277,7 +383,7 @@ def get_demo_config(db: Session) -> dict:
 
     _config_cache = {
         "enabled": True,
-        "ttl_minutes": settings.demo_account_ttl_minutes,
+        "ttl_minutes": effective["ttl_minutes"],
         "max_active": max_active,
         "slots_free": slots_free,
         "retry_after_seconds": retry_after,

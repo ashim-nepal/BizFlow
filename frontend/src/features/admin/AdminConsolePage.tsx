@@ -1,8 +1,6 @@
-import { useQueryClient } from "@tanstack/react-query";
 import {
   Activity,
   Building2,
-  ClipboardCopy,
   KeyRound,
   RefreshCw,
   Server,
@@ -27,25 +25,32 @@ import { Card } from "@/components/ui/Card";
 import { Dialog } from "@/components/ui/Dialog";
 import { Input } from "@/components/ui/Input";
 import { useToast } from "@/components/ui/toast-context";
+import { DemoTab } from "@/features/admin/DemoTab";
 import {
-  useAdminDemoConfig,
   useAdmins,
   useAdminStats,
   useCreateAdmin,
   useResetAdminPassword,
   useUpdateAdmin,
 } from "@/features/admin/hooks";
+import { OrganizationsTab } from "@/features/admin/OrganizationsTab";
+import { SecurityTab } from "@/features/admin/SecurityTab";
+import { TempPasswordDialog } from "@/features/admin/TempPasswordDialog";
+import { UsersTab } from "@/features/admin/UsersTab";
 import { errorMessage } from "@/lib/errors";
 import { logError } from "@/lib/logger";
 import type { AdminInfo, TempPasswordResult } from "@/lib/types";
 import { usePageTitle } from "@/lib/usePageTitle";
 
-type TabId = "overview" | "admins" | "demo";
+type TabId = "overview" | "users" | "admins" | "organizations" | "demo" | "security";
 
 const TABS: { id: TabId; label: string; icon: typeof Users }[] = [
   { id: "overview", label: "Overview", icon: Activity },
+  { id: "users", label: "Users", icon: Users },
   { id: "admins", label: "Administrators", icon: ShieldCheck },
+  { id: "organizations", label: "Workspaces", icon: Building2 },
   { id: "demo", label: "Demo & signup", icon: Sparkles },
+  { id: "security", label: "Security", icon: KeyRound },
 ];
 
 const createAdminSchema = z.object({
@@ -92,73 +97,6 @@ function StatCard({ label, value, hint, icon: Icon, tone }: StatCardProps) {
         </span>
       </div>
     </Card>
-  );
-}
-
-/* -------------------------------------------------------------------------- */
-/* Temp password dialog (shown exactly once)                                  */
-/* -------------------------------------------------------------------------- */
-
-function TempPasswordDialog({
-  result,
-  onClose,
-}: {
-  result: TempPasswordResult | null;
-  onClose: () => void;
-}) {
-  const toast = useToast();
-  const [copied, setCopied] = useState(false);
-
-  if (!result) return null;
-
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(result.temp_password);
-      setCopied(true);
-      toast.success("Temporary password copied to clipboard");
-      window.setTimeout(() => setCopied(false), 2500);
-    } catch (error) {
-      logError("admin:copy-password", error);
-      toast.error("Couldn't access the clipboard — select and copy manually.");
-    }
-  };
-
-  return (
-    <Dialog
-      open
-      onClose={onClose}
-      title="Temporary password created"
-      description={`Sign-in details for ${result.user.email}`}
-      footer={
-        <Button onClick={onClose} variant={copied ? "primary" : "outline"}>
-          {copied ? "Done" : "I've copied it"}
-        </Button>
-      }
-    >
-      <div className="space-y-4">
-        <Alert variant="warning" title="Copy it now">
-          This password is shown <strong>only once</strong>. Share it with the administrator over a
-          secure channel and ask them to change it after first sign-in.
-        </Alert>
-        <div className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3">
-          <code className="flex-1 font-mono text-sm font-semibold break-all text-slate-900 select-all">
-            {result.temp_password}
-          </code>
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={copy}
-            icon={<ClipboardCopy className="size-3.5" aria-hidden />}
-          >
-            {copied ? "Copied" : "Copy"}
-          </Button>
-        </div>
-        <p className="text-xs text-slate-500">
-          The account is active immediately. All of this user's sessions are revoked when you reset
-          a password from this console.
-        </p>
-      </div>
-    </Dialog>
   );
 }
 
@@ -433,7 +371,11 @@ function AdministratorsTab() {
         </p>
       </Dialog>
 
-      <TempPasswordDialog result={tempResult} onClose={() => setTempResult(null)} />
+      <TempPasswordDialog
+        email={tempResult?.user.email ?? null}
+        password={tempResult?.temp_password ?? null}
+        onClose={() => setTempResult(null)}
+      />
     </div>
   );
 }
@@ -514,71 +456,6 @@ function OverviewTab() {
 }
 
 /* -------------------------------------------------------------------------- */
-/* Demo & signup tab                                                          */
-/* -------------------------------------------------------------------------- */
-
-function DemoTab() {
-  const config = useAdminDemoConfig();
-  const qc = useQueryClient();
-
-  if (config.isLoading) return <PageLoading />;
-  if (config.isError || !config.data) {
-    return <Alert variant="error">Couldn't load demo settings. Refresh and try again.</Alert>;
-  }
-
-  const data = config.data;
-  const rows: Array<{ label: string; value: string }> = [
-    { label: "Demo mode", value: data.enabled ? "Enabled" : "Disabled" },
-    { label: "Demo session TTL", value: `${data.ttl_minutes} minutes` },
-    { label: "Concurrent demo cap", value: `${data.max_active} active accounts` },
-    { label: "Per-IP creation limit", value: `${data.max_per_ip_per_hour} per hour` },
-    { label: "Self-signup mode", value: data.self_signup_mode },
-  ];
-
-  return (
-    <div className="space-y-5">
-      <div className="flex items-center justify-between gap-3">
-        <div>
-          <h2 className="text-lg font-semibold tracking-tight text-slate-900">
-            Demo &amp; signup settings
-          </h2>
-          <p className="text-sm text-slate-500">
-            Effective values read from the server configuration (read-only in this build).
-          </p>
-        </div>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => void qc.invalidateQueries({ queryKey: ["admin", "demo-config"] })}
-          icon={<RefreshCw className="size-3.5" aria-hidden />}
-        >
-          Refresh
-        </Button>
-      </div>
-
-      <div className="grid gap-4 sm:grid-cols-2">
-        {rows.map((row) => (
-          <Card key={row.label} className="flex items-center justify-between gap-4">
-            <div>
-              <p className="text-sm font-medium text-slate-500">{row.label}</p>
-              <p className="mt-1 text-lg font-semibold tracking-tight text-slate-900">
-                {row.value}
-              </p>
-            </div>
-          </Card>
-        ))}
-      </div>
-
-      <Alert variant="info">
-        Runtime toggles and the demo sweeper arrive with the demo-system task batch (T-230–T-237).
-        Changing these values today requires updating <code className="font-mono">backend/.env</code>{" "}
-        and restarting the API.
-      </Alert>
-    </div>
-  );
-}
-
-/* -------------------------------------------------------------------------- */
 
 export function AdminConsolePage() {
   usePageTitle("Superadmin console — BizFlow");
@@ -610,8 +487,11 @@ export function AdminConsolePage() {
 
       <div className="animate-fade-in" key={tab}>
         {tab === "overview" && <OverviewTab />}
+        {tab === "users" && <UsersTab />}
         {tab === "admins" && <AdministratorsTab />}
+        {tab === "organizations" && <OrganizationsTab />}
         {tab === "demo" && <DemoTab />}
+        {tab === "security" && <SecurityTab />}
       </div>
     </AppShell>
   );

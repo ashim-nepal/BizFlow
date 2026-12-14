@@ -1,15 +1,24 @@
-"""Superadmin console schemas (T-221–T-227)."""
+"""Superadmin console schemas (T-221–T-227, T-228–T-229)."""
 
 import uuid
 from datetime import datetime
+from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
 
 from app.schemas.auth import UserOut
+
+PlatformRole = Literal["superadmin", "admin", "user"]
+MembershipRole = Literal["owner", "admin", "member"]
 
 
 class _Base(BaseModel):
     model_config = ConfigDict(from_attributes=True)
+
+
+# --------------------------------------------------------------------------
+# Admins (existing T-221 – T-224 contract)
+# --------------------------------------------------------------------------
 
 
 class AdminCreateIn(_Base):
@@ -61,10 +70,165 @@ class ProvisionUserIn(_Base):
     email: EmailStr
     full_name: str = Field(min_length=2, max_length=255)
     organization_id: uuid.UUID
-    role: str = Field(pattern="^(owner|admin|member)$")
+    role: MembershipRole
 
 
 class ProvisionUserOut(_Base):
     user: UserOut
     temp_password: str
     membership_role: str
+
+
+# --------------------------------------------------------------------------
+# Full user directory (T-228)
+# --------------------------------------------------------------------------
+
+
+class AdminMembershipOut(_Base):
+    organization_id: uuid.UUID
+    organization_name: str
+    organization_slug: str
+    role: str
+    status: str
+
+
+class AdminUserOut(_Base):
+    id: uuid.UUID
+    email: str
+    full_name: str
+    platform_role: str
+    is_active: bool
+    is_demo: bool
+    demo_type: str | None = None
+    expires_at: datetime | None = None
+    created_at: datetime
+    deactivated_at: datetime | None = None
+    last_login_at: datetime | None = None
+    memberships: list[AdminMembershipOut] = Field(default_factory=list)
+
+
+class AdminUserListOut(_Base):
+    items: list[AdminUserOut]
+    total: int
+    page: int
+    page_size: int
+
+
+class AdminUserDetailOut(AdminUserOut):
+    active_sessions: int = 0
+
+
+class AdminUserCreateIn(_Base):
+    email: EmailStr
+    full_name: str = Field(min_length=2, max_length=255)
+    platform_role: PlatformRole = "user"
+    password: str | None = Field(default=None, min_length=8, max_length=128)
+    organization_id: uuid.UUID | None = None
+    membership_role: MembershipRole = "member"
+
+
+class AdminUserCreatedOut(_Base):
+    user: AdminUserOut
+    temp_password: str | None = None
+    generated_password: bool = False
+    membership_role: str | None = None
+
+
+class AdminUserUpdateIn(_Base):
+    full_name: str | None = Field(default=None, min_length=2, max_length=255)
+    platform_role: PlatformRole | None = None
+    is_active: bool | None = None
+    extend_demo_minutes: int | None = Field(default=None, ge=1, le=1440)
+
+    @model_validator(mode="after")
+    def _require_change(self) -> "AdminUserUpdateIn":
+        if (
+            self.full_name is None
+            and self.platform_role is None
+            and self.is_active is None
+            and self.extend_demo_minutes is None
+        ):
+            raise ValueError("Provide at least one field to update.")
+        return self
+
+
+class AdminPasswordResetOut(_Base):
+    user: AdminUserOut
+    temp_password: str
+    self_reset: bool = False
+
+
+class RevokeSessionsOut(_Base):
+    revoked: int
+
+
+# --------------------------------------------------------------------------
+# Organizations directory (T-229)
+# --------------------------------------------------------------------------
+
+
+class AdminOrgOut(_Base):
+    id: uuid.UUID
+    name: str
+    slug: str
+    is_demo: bool
+    member_count: int = 0
+    created_at: datetime
+    archived_at: datetime | None = None
+
+
+class AdminOrgListOut(_Base):
+    items: list[AdminOrgOut]
+    total: int
+    page: int
+    page_size: int
+
+
+# --------------------------------------------------------------------------
+# Runtime demo controls (T-238)
+# --------------------------------------------------------------------------
+
+
+class AdminDemoConfigUpdateIn(_Base):
+    ttl_minutes: int | None = Field(default=None, ge=30, le=120)
+    max_active: int | None = Field(default=None, ge=1, le=1000)
+    apply_to_active: bool = False
+
+    @model_validator(mode="after")
+    def _require_change(self) -> "AdminDemoConfigUpdateIn":
+        if self.ttl_minutes is None and self.max_active is None:
+            raise ValueError("Provide a TTL and/or a concurrency cap to update.")
+        return self
+
+
+class AdminDemoPurgeOut(_Base):
+    purged: int
+
+
+# --------------------------------------------------------------------------
+# Superadmin self-service password change (T-239)
+# --------------------------------------------------------------------------
+
+
+class SuperadminPasswordChangeIn(_Base):
+    """Deliberate high-friction change: old password twice, new password thrice."""
+
+    current_password: str = Field(min_length=1, max_length=128)
+    current_password_confirm: str = Field(min_length=1, max_length=128)
+    new_password: str = Field(min_length=8, max_length=128)
+    new_password_confirm: str = Field(min_length=8, max_length=128)
+    new_password_confirm_2: str = Field(min_length=8, max_length=128)
+
+    @model_validator(mode="after")
+    def _check_confirmations(self) -> "SuperadminPasswordChangeIn":
+        if self.current_password != self.current_password_confirm:
+            raise ValueError("The two current-password entries do not match.")
+        if not (
+            self.new_password
+            == self.new_password_confirm
+            == self.new_password_confirm_2
+        ):
+            raise ValueError("The three new-password entries do not match.")
+        if self.new_password == self.current_password:
+            raise ValueError("The new password must differ from the current password.")
+        return self

@@ -5,9 +5,9 @@
 
 ## Snapshot
 
-- **Last updated:** 2026-12-13
-- **Overall status:** Phase 1 complete except optional T-107 (Docker); Phase 2 auth + superadmin + demo system implemented and smoke-verified; frontend login, auth pages, and superadmin console built (build+lint clean)
-- **Completed:** 69 / 145 tasks (+ 3 planning baseline docs)
+- **Last updated:** 2026-12-14
+- **Overall status:** Phase 1 complete except optional T-107 (Docker); Phase 2 auth + superadmin + demo system implemented and smoke-verified; superadmin console now includes a full user/workspace control plane, runtime demo tuning, and a hardened self password change (build+lint clean)
+- **Completed:** 73 / 149 tasks (+ 3 planning baseline docs)
 - **In progress:** 7
 - **Remaining:** 69
 - **Blocked:** 0
@@ -29,7 +29,8 @@
 - Master planning docs created: `README.md`, `docs/MASTER_WORKFLOW.md`, `docs/DEMO_ACCOUNTS.md`, `docs/Tasks.md`.
 - Auth + superadmin API live: `/api/v1/auth/*` (csrf/register/login/logout/me/sessions/password flows) and `/api/v1/admin/*` — verified by a 49-check API smoke, an 8-check browser/CORS parity smoke, and audit/rate-limit checks; all smoke data cleaned from the dev DB.
 - Security plumbing: CSRF middleware + readable cookie, slowapi rate limits (429 + Retry-After), request-ID logging, unified error envelope (`app/core/{csrf,errors,rate_limit,logging,security}.py`).
-- Migration `f7d21c9a4b83` (password_reset_tokens) applied; alembic head matches models.
+- Migrations `f7d21c9a4b83` (password_reset_tokens) and `b2c3d4e5f6a7` (`platform_settings`) applied; alembic head matches models (`alembic check` clean).
+- Superadmin control plane extended (T-228/229/238/239): paginated user directory with filters and full CRUD, password reset/revoke for any account (self included, last-superadmin protected), workspace directory with cascade delete, runtime demo TTL/cap overrides persisted in `platform_settings` plus demo purge, and a 2×old/3×new superadmin password change. Verified by a 22-check admin smoke against the dev DB (all pass); console tabs for Users/Workspaces/Demo/Security built; `npm run build` + `npm run lint` pass.
 - Frontend auth flow: premium login, register, forgot/reset pages, superadmin console (`/admin`), app shell, error pages; `npm run build` and `npm run lint` pass; favicon/app logos wired in `index.html`.
 - Demo system live and flag-gated (`backend/app/modules/demo/`): `POST /auth/demo` (40-min TTL, 50-slot advisory-lock cap with 503 `DEMO_SLOTS_FULL` + `Retry-After`, 5/hour per-IP `DEMO_RATE_LIMITED`, cookie Max-Age capped at 2400), `GET /auth/demo-config` (30 s in-process cache), lazy expiry in auth deps + login, 10-min lifespan sweeper, `python -m app.cli purge-demo`, audit events `DEMO_ACCOUNT_CREATED`/`DEMO_ACCOUNT_PURGED` with safe metadata. Verified: 31-check Server A smoke (ALL PASS), Server B slot-cap smoke (`DEMO_MAX_ACTIVE=1`: 2nd create → 503 + `Retry-After`, config `slots_free=false`), Server C flag-off smoke (`DEMO_MODE_ENABLED=false`: demo routes 404, `/admin/demo-config` still routed). Frontend fixtures in `frontend/src/features/demo/fixtures/`. Dev DB left with zero demo rows.
 - Superadmin credential rotated on request (`backend/.env` `SUPERADMIN_*`, gitignored, not tracked); all pre-existing superadmin sessions revoked; `seed-superadmin` re-run remains idempotent.
@@ -96,8 +97,12 @@
 | T-223 Activate/deactivate admin | [x] | Activate/deactivate; deactivation revokes sessions; smoke-verified. |
 | T-224 Admin reset password | [x] | Superadmin reset-password with session revocation; smoke-verified. |
 | T-225 Admin stats | [x] | Platform counters (users, orgs, active/expired-unswept demos); smoke-verified. |
-| T-226 Demo config endpoint | [x] | `GET /admin/demo-config` effective settings (superadmin-only); smoke-verified. |
+| T-226 Demo config endpoint | [x] | `GET /admin/demo-config` plus `PATCH /admin/demo-config` runtime TTL/cap overrides in `platform_settings` (env remains boot default); smoke-verified. |
 | T-227 Provision permanent user flow | [x] | Provision permanent user with `created_by` + audit USER_PROVISIONED; smoke-verified. |
+| T-228 User directory + control | [x] | `GET/POST /admin/users`, `GET/PATCH/DELETE /admin/users/{id}`, reset-password + revoke-sessions; search/filter/pagination; any role creatable/deletable; self-delete/deactivate/role-change and last-superadmin demotion/deletion blocked; audits. 22-check smoke passes. |
+| T-229 Workspace directory + delete | [x] | `GET /admin/organizations` (search/pagination/member counts) + `DELETE /admin/organizations/{id}` cascading invoice items → invoices → tasks → projects → customers → invitations → memberships, nulling export jobs; audit `ADMIN_ORGANIZATION_DELETED`. |
+| T-238 Runtime demo controls | [x] | `platform_settings` JSON override (`demo`) for TTL/cap; `apply_to_active` re-times live demos; `POST /admin/demo/purge` force-deletes demos; public + admin config read effective values; UI constrains TTL to 30–120 min. |
+| T-239 Superadmin password change | [x] | `POST /admin/account/password` validates 2× current + 3× new, rejects reuse, revokes all sessions, issues a fresh cookie, audits; UI form mirrors the confirmation rules. |
 | T-230 Demo module scaffold | [x] | `app/modules/demo/{__init__,schemas,service,router}.py`; no DB seeding module (showcase data is client-side fixtures). |
 | T-231 /auth/demo endpoint | [x] | Flag-gated; creates only ~4 identity rows (user/org/membership/session); 50-slot cap under `pg_advisory_xact_lock` with 503 `DEMO_SLOTS_FULL` + `Retry-After`; 5/hour per IP (`DEMO_RATE_LIMITED` 429); cookie Max-Age capped at 2400; returns AuthContext + organization + expiry. Server A + B smokes pass. |
 | T-232 Demo fixtures (frontend) | [x] | `frontend/src/features/demo/fixtures/demo_admin.json` (5 customers / 3 projects / 8 tasks / 2 invoices) and `demo_user.json` (2/1/4/1), enum-aligned; consumed client-side by the T-333 demo data layer. |
@@ -155,7 +160,7 @@
 | T-326 Team page | [ ] |  |
 | T-327 Activity page | [ ] |  |
 | T-328 Settings pages | [ ] |  |
-| T-330 Superadmin console | [x] | Overview stats / Administrators CRUD + temp-password copy / Demo & signup read-only tabs; `npm run build` + lint pass. |
+| T-330 Superadmin console | [x] | Overview stats / Users (search, filters, create, edit, delete, reset, revoke) / Administrators / Workspaces (search, delete) / Demo & signup (editable TTL+cap, purge) / Security (2×old+3×new password change); `npm run build` + lint pass. |
 | T-331 Demo fixed countdown/expired UX | [ ] |  |
 | T-332 Demo feature-flag guards | [ ] |  |
 | T-333 Demo data layer (storage + provider) | [ ] |  |
@@ -222,10 +227,11 @@
 
 - [x] **T-200 – T-210** — Backend plumbing: v1 router/CORS/logging wiring, error envelope + handlers, Pydantic schemas, security utilities, session service, auth deps, RBAC helpers, audit service, rate limiting, CSRF (all smoke-verified).
 - [x] **T-211 – T-218** — Auth endpoints (register/login/logout/me/sessions list+revoke/forgot/reset/change) implemented and smoke-verified end-to-end against uvicorn + dev DB.
-- [x] **T-220 – T-227** — Superadmin API (`/api/v1/admin`): admins CRUD, activate/deactivate, reset-password, stats, demo-config, provision-user; 403 guard verified.
+- [x] **T-220 – T-227** — Superadmin API (`/api/v1/admin`): admins CRUD, activate/deactivate, reset-password, stats, demo-config (now writable), provision-user; 403 guard verified.
+- [x] **T-228, T-229, T-238, T-239** — Superadmin control plane: full user directory (any role, demos included) with create/update/delete/reset/revoke and self/last-superadmin guards; workspace directory with cascade delete; runtime demo TTL/cap persisted in `platform_settings` (`b2c3d4e5f6a7`) with live re-timing and purge; superadmin password change (2×old/3×new). 22-check admin smoke all pass; dev DB left clean (demo override cleared, temp users removed).
 - [x] **T-230 – T-237** — Demo system (flagged, removable): demo module (schemas/service/router), gated `POST /auth/demo`, public `GET /auth/demo-config`, client-side fixtures, three-layer expiry (lazy auth check + 10-min sweeper + `purge-demo` CLI), audit events. Verified by 31-check Server A smoke, Server B slot-cap smoke (503 `DEMO_SLOTS_FULL` + `Retry-After`), and Server C flag-off smoke (demo routes 404, zero demo routes in OpenAPI); dev DB left clean.
 - [x] **T-300 – T-304** — Frontend foundation: cleanup/theme, API client (CSRF + error normalization), Query provider, router/guards, auth hooks.
-- [x] **T-307, T-312, T-314, T-330** — Global UX states, premium login page (demo buttons flag-gated), forgot/reset pages, superadmin console (stats/admins/demo tabs).
+- [x] **T-307, T-312, T-314, T-330** — Global UX states, premium login page (demo buttons flag-gated), forgot/reset pages, superadmin console (overview/users/admins/workspaces/demo/security tabs).
 - [~] **T-206, T-305, T-306, T-313, T-412, T-420** — Partial: org-context dep awaits first consumer; UI kit subset (no Select/Skeleton/EmptyState/Pagination); app layout topbar-only; register done but invite page awaits T-245; rate-limit/CSRF verified manually, permanent tests await T-400.
 
 ## Next recommended tasks (in order)
