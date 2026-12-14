@@ -2,6 +2,7 @@
 
 Usage:
     python -m app.cli seed-superadmin
+    python -m app.cli purge-demo
 """
 
 import argparse
@@ -59,6 +60,19 @@ def cmd_seed_superadmin(_args: argparse.Namespace) -> int:
         return 0
 
 
+def cmd_purge_demo(_args: argparse.Namespace) -> int:
+    """T-235: cron-friendly purge trigger for hosts without long-lived
+    workers (layer 3 of the expiry enforcement trio)."""
+    from app.core.database import SessionLocal
+    from app.modules.demo.service import purge_expired
+
+    with SessionLocal() as db:
+        purged = purge_expired(db)
+        db.commit()
+    print(f"Purged {purged} expired demo account(s).")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="app.cli", description="BizFlow management commands")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -68,6 +82,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Idempotently create/ensure the superadmin account from SUPERADMIN_* env",
     )
     seed.set_defaults(func=cmd_seed_superadmin)
+
+    purge = sub.add_parser(
+        "purge-demo",
+        help="Delete expired demo accounts (set-based batch) and audit the purge",
+    )
+    purge.set_defaults(func=cmd_purge_demo)
     return parser
 
 
