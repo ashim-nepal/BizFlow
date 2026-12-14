@@ -73,6 +73,123 @@ export interface TempPasswordResult {
   temp_password: string;
 }
 
+export interface AdminMembership {
+  organization_id: string;
+  organization_name: string;
+  organization_slug: string;
+  role: MembershipRole;
+  status: string;
+}
+
+export interface AdminUser {
+  id: string;
+  email: string;
+  full_name: string;
+  platform_role: PlatformRole;
+  is_active: boolean;
+  is_demo: boolean;
+  demo_type: string | null;
+  expires_at: string | null;
+  created_at: string;
+  deactivated_at: string | null;
+  last_login_at: string | null;
+  memberships: AdminMembership[];
+}
+
+export interface AdminUserDetail extends AdminUser {
+  active_sessions: number;
+}
+
+export interface AdminUserList {
+  items: AdminUser[];
+  total: number;
+  page: number;
+  page_size: number;
+}
+
+export interface AdminUserQuery {
+  q?: string;
+  platform_role?: PlatformRole;
+  is_demo?: boolean;
+  is_active?: boolean;
+  page?: number;
+  page_size?: number;
+}
+
+export interface AdminUserCreateInput {
+  email: string;
+  full_name: string;
+  platform_role?: PlatformRole;
+  password?: string;
+  organization_id?: string | null;
+  membership_role?: MembershipRole;
+}
+
+export interface AdminUserCreated {
+  user: AdminUser;
+  temp_password: string | null;
+  generated_password: boolean;
+  membership_role: string | null;
+}
+
+export interface AdminUserUpdateInput {
+  full_name?: string;
+  platform_role?: PlatformRole;
+  is_active?: boolean;
+  extend_demo_minutes?: number;
+}
+
+export interface AdminPasswordResetResult {
+  user: AdminUser;
+  temp_password: string;
+  self_reset: boolean;
+}
+
+export interface RevokeSessionsResult {
+  revoked: number;
+}
+
+export interface AdminOrg {
+  id: string;
+  name: string;
+  slug: string;
+  is_demo: boolean;
+  member_count: number;
+  created_at: string;
+  archived_at: string | null;
+}
+
+export interface AdminOrgList {
+  items: AdminOrg[];
+  total: number;
+  page: number;
+  page_size: number;
+}
+
+export interface AdminOrgQuery {
+  q?: string;
+  page?: number;
+  page_size?: number;
+}
+
+export interface AdminDemoConfigUpdateInput {
+  ttl_minutes?: number;
+  max_active?: number;
+  apply_to_active?: boolean;
+}
+
+export interface AdminDemoPurgeResult {
+  purged: number;
+}
+
+export interface SuperadminPasswordChangeInput {
+  current_password: string;
+  current_password_confirm: string;
+  new_password: string;
+  new_password_confirm: string;
+  new_password_confirm_2: string;
+}
+
 export interface CsrfResponse {
   token: string;
 }

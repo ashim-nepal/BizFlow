@@ -8,6 +8,7 @@ from app.models.invitation import Invitation
 from app.models.membership import Membership
 from app.models.organization import Organization
 from app.models.password_reset import PasswordResetToken
+from app.models.platform_setting import PlatformSetting
 from app.models.project import Project
 from app.models.session import UserSession
 from app.models.task import Task
@@ -24,6 +25,7 @@ __all__ = [
     "Membership",
     "Organization",
     "PasswordResetToken",
+    "PlatformSetting",
     "Project",
     "Task",
     "TimestampMixin",

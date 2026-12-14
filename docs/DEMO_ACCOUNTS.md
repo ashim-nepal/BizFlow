@@ -1,9 +1,10 @@
 # BizFlow — Demo Account System (Ephemeral Accounts) & Removal Playbook
 
 > **Scope:** the "casual sign-in" demo experience — accounts that live for
-> **40 minutes**, are capped at **50 concurrent demos**, and are then
-> permanently deleted — plus the **superadmin → admin → user** permanent
-> provisioning chain it coexists with.
+> **30–120 minutes** (superadmin-configurable, default **40**), are capped at
+> a superadmin-configurable number of concurrent demos (default **50**), and
+> are then permanently deleted — plus the **superadmin → admin → user**
+> permanent provisioning chain it coexists with.
 > **Design goal:** a lightweight **showcase** — fully functional for the
 > public hosted demo with **near-zero server/database load** — and
 > **trivially removable** for a sold/white-label deployment.
@@ -17,15 +18,16 @@
 DEMO_MODE_ENABLED=true
   Public visitor clicks "Start free demo"
         → chooses Demo Admin or Demo User
-        → if a slot is free (max 50 active demos):
+        → if a slot is free (under the effective active-demo cap):
             account + sandbox workspace created instantly (≈4 DB rows)
-            → full product showcase for 40 minutes
+            → full product showcase for the effective TTL (default 40 min,
+              superadmin-tunable 30–120 min)
             → showcase data lives ONLY in the browser (localStorage/IndexedDB)
             → account deleted server-side (sweeper/lazy check)
             → browser showcase data cleared locally
-        → if all 50 slots taken:
+        → if all slots taken (default 50, superadmin-tunable):
             503 DEMO_SLOTS_FULL — visitor waits until a slot frees
-            (a slot frees the moment any demo passes its 40-min expiry)
+            (a slot frees the moment any demo passes its expiry)
 
 DEMO_MODE_ENABLED=false  (sold deployment)
   No demo buttons, no demo endpoints, no TTL logic ever runs.
@@ -35,9 +37,10 @@ DEMO_MODE_ENABLED=false  (sold deployment)
 
 **Three hard rules:**
 
-1. **40-minute lifetime** — server-enforced; browser countdown is cosmetic.
-2. **50-slot concurrency cap** — never more than 50 live demo accounts at
-   once; expired demos free their slot automatically.
+1. **Configurable lifetime** (30–120 min, default 40) — server-enforced;
+   the browser countdown is cosmetic.
+2. **Configurable concurrency cap** (default 50) — never more than the cap of
+   live demo accounts at once; expired demos free their slot automatically.
 3. **Zero showcase rows in the database** — seed data and anything the
    visitor creates (texts, files, notes) stay in browser storage and are
    wiped with the demo.
@@ -48,10 +51,10 @@ DEMO_MODE_ENABLED=false  (sold deployment)
 
 ``` env
 # backend/.env
-DEMO_MODE_ENABLED=true            # master switch (source of truth)
-DEMO_ACCOUNT_TTL_MINUTES=40       # 40 minutes (not 60)
-DEMO_MAX_ACTIVE=50                # hard cap on simultaneous demo accounts
-DEMO_MAX_PER_IP_PER_HOUR=5        # creation rate limit (per IP)
+DEMO_MODE_ENABLED=true            # master switch (boot-time; needs restart)
+DEMO_ACCOUNT_TTL_MINUTES=40       # boot default TTL (runtime-tunable 30–120)
+DEMO_MAX_ACTIVE=50                # boot default concurrency cap (runtime-tunable)
+DEMO_MAX_PER_IP_PER_HOUR=5        # creation rate limit (per IP; boot-time)
 SELF_SIGNUP_MODE=invite_only      # invite_only | open | closed (used when demo OFF)
 SUPERADMIN_EMAIL=admin@bizflow.app
 SUPERADMIN_PASSWORD=...           # set once at deploy; never committed
@@ -64,10 +67,27 @@ Frontend mirror:
 VITE_DEMO_MODE=true               # hides/shows demo CTAs (UX only; backend is authority)
 ```
 
-Runtime toggle (stretch): superadmin can flip demo mode in `/admin`; the env
-value remains the boot default. Backend reads a cached setting and re-validates
-demo sessions against it (turning demo OFF immediately blocks new demo
-sign-ins; existing demos still expire naturally).
+Runtime overrides: the env values above are boot defaults. A superadmin can
+change the **TTL** and **concurrency cap** from the console at runtime; the
+override is stored as JSON in the `platform_settings` table (`key = "demo"`)
+and wins over the environment. The public and admin config endpoints read the
+effective values, so new demo accounts pick them up immediately.
+
+``` http
+# superadmin only
+PATCH /api/v1/admin/demo-config
+  { "ttl_minutes": 60, "max_active": 40, "apply_to_active": true }
+  → effective AdminDemoConfig (apply_to_active re-times every live demo
+    from now; omit it to only affect new demos)
+
+POST /api/v1/admin/demo/purge
+  → { "purged": <count> }   # force-delete every demo account + workspace
+```
+
+`DEMO_MODE_ENABLED` and `DEMO_MAX_PER_IP_PER_HOUR` stay boot-time settings:
+the router is mounted at import and the rate-limit decorator is evaluated at
+import, so changing them requires a restart. Toggling `DEMO_MODE_ENABLED=false`
+removes the demo routes entirely.
 
 ------------------------------------------------------------------------
 
@@ -201,7 +221,7 @@ Content-Type: application/json
                                      expires_in_seconds }
 404 → demo mode disabled
 429 → DEMO_RATE_LIMITED (per-IP creation limit hit)
-503 → DEMO_SLOTS_FULL (all 50 slots taken)
+503 → DEMO_SLOTS_FULL (all slots taken under the effective cap)
       + Retry-After: <seconds until the next demo expires>
 ```
 
@@ -210,9 +230,9 @@ Steps inside:
 1. Guard: flag ON, rate limit per IP (`DEMO_MAX_PER_IP_PER_HOUR`).
 2. **Slot check (§6.3):** inside one transaction take
    `pg_advisory_xact_lock(<demo slot key>)`, count active demos; if
-   `≥ DEMO_MAX_ACTIVE` → `503 DEMO_SLOTS_FULL` with `Retry-After` computed
-   from `min(expires_at)` among active demos.
-3. Create user: `is_demo=True`, `demo_type`, `expires_at=now+40min`,
+   `≥ effective max_active` → `503 DEMO_SLOTS_FULL` with `Retry-After`
+   computed from `min(expires_at)` among active demos.
+3. Create user: `is_demo=True`, `demo_type`, `expires_at=now+effective TTL`,
    `platform_role='user'`, random password hash.
 4. Create org `is_demo=True`, name `Demo Workspace – <short-id>`.
 5. Membership with role `owner`. **No seed records — that's it for the DB.**
@@ -225,30 +245,33 @@ Steps inside:
 GET /api/v1/auth/demo-config          # public-lite, used by landing/login
 
 200 → { "enabled": true,
-        "ttl_minutes": 40,
-        "max_active": 50,
+        "ttl_minutes": <effective TTL>,     # e.g. 40 by default
+        "max_active": <effective cap>,      # e.g. 50 by default
         "slots_free": true | false,
         "retry_after_seconds": null | 183 }
 ```
 
 - Backed by one indexed count, **cached in-process for 30 s** (≤ 2 count
   queries per minute); zero DB cost while demo mode is off.
+- TTL/cap values are the runtime-effective settings (env default merged with
+  the `platform_settings` override), never the env value alone.
 
-### 6.3 Capacity — the 50-slot rule
+### 6.3 Capacity — the concurrency cap
 
-- `DEMO_MAX_ACTIVE=50` is a **hard cap on simultaneously live demos**.
+- `max_active` (env default `DEMO_MAX_ACTIVE=50`, superadmin-tunable) is a
+  **hard cap on simultaneously live demos**.
 - "Live" = `is_demo AND expires_at > now()` — an expired-but-not-yet-swept
-  demo **does not occupy a slot**: the slot frees exactly at the 40-minute
-  mark, even before the sweeper runs.
+  demo **does not occupy a slot**: the slot frees exactly at the TTL mark,
+  even before the sweeper runs.
 - The count and `min(expires_at)` queries both ride on
-  `idx_users_demo_expiry` (partial, ≤50 rows) → effectively free.
+  `idx_users_demo_expiry` (partial, small working set) → effectively free.
 - **Race safety:** creation runs under `pg_advisory_xact_lock` so two
   concurrent requests can never both pass the count and oversubscribe.
 - **Abuse safety:** the per-IP rate limit (5/hour) is the first line of
-  defense against one actor filling slots; any abuse self-heals within
-  40 minutes as slots expire.
+  defense against one actor filling slots; any abuse self-heals as demos
+  reach their TTL.
 - Frontend behavior when full: demo buttons disabled —
-  "All 50 demo spots are taken — free in ~X min" (from `retry_after_seconds`),
+  "All demo spots are taken — free in ~X min" (from `retry_after_seconds`),
   re-checked every 30–60 s via `/auth/demo-config`.
 
 ### 6.4 Expiry enforcement (three layers)
@@ -456,7 +479,7 @@ Result: no demo routes registered, no demo CTAs, TTL logic unreachable.
 | | Demo account | Permanent account |
 |---|---|---|
 | Created by | Public click (self-service), while a slot is free | superadmin / admin provisioning (or open signup if enabled) |
-| Lifetime | 40 minutes, hard-deleted (max 50 concurrent) | Until deleted by owner request |
+| Lifetime | 30–120 min (superadmin-tunable, default 40), hard-deleted under a configurable concurrency cap (default 50) | Until deleted by owner request |
 | Platform role | always `user` | `user`, `admin`, or `superadmin` |
 | Showcase/data content | Browser storage only — **never in the DB** | Database records, retained per privacy policy |
 | DB footprint | ≈4 identity rows + 2 audit events, purged | Full record set |
