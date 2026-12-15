@@ -30,16 +30,19 @@ import {
   useResetUserPassword,
   useRevokeUserSessions,
   useUpdateAdminUser,
+  useUserActivity,
 } from "@/features/admin/hooks";
 import { TempPasswordDialog } from "@/features/admin/TempPasswordDialog";
 import { ExportMenu } from "@/features/admin/ExportMenu";
 import { useLogout, useMe } from "@/features/auth/hooks";
 import { errorMessage } from "@/lib/errors";
 import { logError } from "@/lib/logger";
+import { useDebouncedValue } from "@/lib/useDebouncedValue";
 import type {
   AdminUser,
   AdminUserQuery,
   AdminUserUpdateInput,
+  Membership,
   PlatformRole,
 } from "@/lib/types";
 
@@ -63,6 +66,18 @@ function formatDateTime(value: string | null): string {
   return value ? new Date(value).toLocaleString() : "Never";
 }
 
+function relativeTime(value: string): string {
+  const diff = Date.now() - new Date(value).getTime();
+  const minutes = Math.floor(diff / 60_000);
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  if (days < 30) return `${days}d ago`;
+  return new Date(value).toLocaleDateString();
+}
+
 function roleBadge(role: PlatformRole) {
   if (role === "superadmin") return <Badge variant="purple">Superadmin</Badge>;
   if (role === "admin") return <Badge variant="brand">Admin</Badge>;
@@ -81,16 +96,23 @@ interface TempState {
 
 function CreateUserDialog({
   open,
+  canEscalate,
+  workspaces,
   onClose,
   onCreated,
 }: {
   open: boolean;
+  /** False for platform admins — they may only create standard users (T-272). */
+  canEscalate: boolean;
+  /** The caller's own workspaces (admins must enroll new users into one, T-275). */
+  workspaces: Membership[];
   onClose: () => void;
   onCreated: (result: { email: string; password: string | null }) => void;
 }) {
   const toast = useToast();
   const createUser = useCreateAdminUser();
   const [role, setRole] = useState<PlatformRole>("user");
+  const [orgId, setOrgId] = useState("");
   const {
     register,
     handleSubmit,
@@ -109,10 +131,12 @@ function CreateUserDialog({
         email: values.email,
         platform_role: role,
         password: values.password ? values.password : undefined,
+        organization_id: canEscalate ? undefined : orgId || undefined,
       });
       onClose();
       reset();
       setRole("user");
+      setOrgId("");
       onCreated({ email: result.user.email, password: result.temp_password });
       toast.success(`${result.user.email} created`);
     } catch (error) {
@@ -131,13 +155,14 @@ function CreateUserDialog({
           <Button variant="outline" onClick={onClose}>
             Cancel
           </Button>
-          <Button
-            onClick={handleSubmit(onSubmit)}
-            loading={createUser.isPending}
-            icon={<Plus className="size-4" aria-hidden />}
-          >
-            Create user
-          </Button>
+            <Button
+              onClick={handleSubmit(onSubmit)}
+              loading={createUser.isPending}
+              disabled={!canEscalate && (!orgId || workspaces.length === 0)}
+              icon={<Plus className="size-4" aria-hidden />}
+            >
+              Create user
+            </Button>
         </>
       }
     >
@@ -158,14 +183,33 @@ function CreateUserDialog({
           placeholder="jane@company.com"
           error={errors.email?.message}
         />
+        {!canEscalate && (
+          <Select
+            label="Workspace"
+            value={orgId}
+            onChange={(event) => setOrgId(event.target.value)}
+            hint="New users are added to one of your workspaces."
+          >
+            <option value="">Choose a workspace…</option>
+            {workspaces.map((workspace) => (
+              <option key={workspace.organization_id} value={workspace.organization_id}>
+                {workspace.organization_name}
+              </option>
+            ))}
+          </Select>
+        )}
         <Select
           label="Platform role"
           value={role}
           onChange={(event) => setRole(event.target.value as PlatformRole)}
         >
           <option value="user">User</option>
-          <option value="admin">Administrator</option>
-          <option value="superadmin">Superadmin</option>
+          {canEscalate && (
+            <>
+              <option value="admin">Administrator</option>
+              <option value="superadmin">Superadmin</option>
+            </>
+          )}
         </Select>
         <Input
           {...register("password")}
@@ -176,8 +220,10 @@ function CreateUserDialog({
           error={errors.password?.message}
         />
         <Alert variant="info">
-          Standard users get a personal workspace automatically. Administrators and superadmins are
-          platform-level accounts without a workspace.
+          Standard users get a personal workspace automatically.
+          {canEscalate
+            ? " Administrators and superadmins are platform-level accounts without a workspace."
+            : " Platform admins can only create standard user accounts; administrator roles are granted by a superadmin."}
         </Alert>
         <button type="submit" className="hidden" aria-hidden tabIndex={-1} />
       </form>
@@ -192,15 +238,20 @@ function CreateUserDialog({
 function ManageUserDialog({
   user,
   isSelf,
+  canManageSuperadmin,
   onClose,
 }: {
   user: AdminUser;
   isSelf: boolean;
+  /** False for platform admins viewing a superadmin account (T-272). */
+  canManageSuperadmin: boolean;
   onClose: () => void;
 }) {
   const toast = useToast();
   const updateUser = useUpdateAdminUser();
   const revokeSessions = useRevokeUserSessions();
+  const activity = useUserActivity(user.id, { days: 90, page: 1, page_size: 10 });
+  const locked = !canManageSuperadmin && user.platform_role === "superadmin";
 
   const [fullName, setFullName] = useState(user.full_name);
   const [role, setRole] = useState<PlatformRole>(user.platform_role);
@@ -266,13 +317,13 @@ function ManageUserDialog({
             variant="outline"
             onClick={onRevoke}
             loading={revokeSessions.isPending}
-            disabled={isSelf}
+            disabled={isSelf || locked}
             title={isSelf ? "Revoking your own sessions signs you out" : undefined}
             icon={<LogOut className="size-4" aria-hidden />}
           >
             Revoke sessions
           </Button>
-          <Button onClick={save} loading={updateUser.isPending}>
+          <Button onClick={save} loading={updateUser.isPending} disabled={locked}>
             Save changes
           </Button>
         </>
@@ -280,28 +331,45 @@ function ManageUserDialog({
     >
       <div className="space-y-4">
         {error && <Alert variant="error">{error}</Alert>}
+        {locked && (
+          <Alert variant="info">
+            This is a superadmin account. Only a superadmin can change it — you can still review
+            its activity below.
+          </Alert>
+        )}
         <Input
           label="Full name"
           value={fullName}
           onChange={(event) => setFullName(event.target.value)}
+          disabled={locked}
         />
         <Select
           label="Platform role"
           value={role}
           onChange={(event) => setRole(event.target.value as PlatformRole)}
-          disabled={isSelf}
-          hint={isSelf ? "You can't change your own platform role." : undefined}
+          disabled={isSelf || locked}
+          hint={
+            isSelf
+              ? "You can't change your own platform role."
+              : locked
+                ? "Superadmin accounts are managed by a superadmin."
+                : undefined
+          }
         >
           <option value="user">User</option>
-          <option value="admin">Administrator</option>
-          <option value="superadmin">Superadmin</option>
+          {canManageSuperadmin && (
+            <>
+              <option value="admin">Administrator</option>
+              <option value="superadmin">Superadmin</option>
+            </>
+          )}
         </Select>
         <label className="flex items-center gap-2.5 text-sm font-medium text-slate-700">
           <input
             type="checkbox"
             checked={active}
             onChange={(event) => setActive(event.target.checked)}
-            disabled={isSelf}
+            disabled={isSelf || locked}
             className="size-4 rounded border-slate-300 accent-brand-600"
           />
           Account is active
@@ -328,6 +396,28 @@ function ManageUserDialog({
             />
           </div>
         )}
+        <div className="space-y-2 border-t border-slate-100 pt-4">
+          <p className="text-sm font-semibold text-slate-800">Recent activity</p>
+          {activity.isLoading ? (
+            <p className="text-xs text-slate-400">Loading logs…</p>
+          ) : (activity.data?.items.length ?? 0) === 0 ? (
+            <p className="text-xs text-slate-400">No recorded activity in the last 90 days.</p>
+          ) : (
+            <ul className="max-h-44 space-y-1.5 overflow-y-auto pr-1">
+              {activity.data?.items.map((entry) => (
+                <li key={entry.id} className="flex items-center justify-between gap-3 text-xs">
+                  <span className="min-w-0 truncate text-slate-700">
+                    {entry.action.replace(/_/g, " ")}
+                    {entry.organization_name && (
+                      <span className="text-slate-400"> · {entry.organization_name}</span>
+                    )}
+                  </span>
+                  <span className="shrink-0 text-slate-400">{relativeTime(entry.created_at)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       </div>
     </Dialog>
   );
@@ -341,6 +431,7 @@ export function UsersTab() {
   const toast = useToast();
   const me = useMe();
   const selfId = me.data?.user.id;
+  const isSuperadmin = me.data?.user.platform_role === "superadmin";
   const logout = useLogout();
   const [now] = useState(() => Date.now());
 
@@ -350,6 +441,15 @@ export function UsersTab() {
   const [demoFilter, setDemoFilter] = useState<"" | "yes" | "no">("");
   const [statusFilter, setStatusFilter] = useState<"" | "active" | "inactive">("");
   const [page, setPage] = useState(1);
+
+  // Live search (T-338): typing updates results automatically (debounced).
+  const debouncedSearch = useDebouncedValue(searchInput.trim(), 300);
+  const [prevDebounced, setPrevDebounced] = useState(debouncedSearch);
+  if (debouncedSearch !== prevDebounced) {
+    setPrevDebounced(debouncedSearch);
+    setQ(debouncedSearch);
+    setPage(1);
+  }
 
   const params = useMemo<AdminUserQuery>(
     () => ({
@@ -374,9 +474,7 @@ export function UsersTab() {
   const [temp, setTemp] = useState<TempState | null>(null);
 
   const onSearch = (event: FormEvent) => {
-    event.preventDefault();
-    setPage(1);
-    setQ(searchInput.trim());
+    event.preventDefault(); // live search handles updates; Enter just submits
   };
 
   const onReset = async () => {
@@ -432,7 +530,9 @@ export function UsersTab() {
         <div>
           <h2 className="text-lg font-semibold tracking-tight text-slate-900">All users</h2>
           <p className="text-sm text-slate-500">
-            Every account on the platform — users, administrators, superadmins and demos.
+            {isSuperadmin
+              ? "Every account on the platform — users, administrators, superadmins and demos."
+              : "Users enrolled in your workspaces."}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -504,9 +604,6 @@ export function UsersTab() {
               <option value="inactive">Deactivated</option>
             </Select>
           </div>
-          <Button type="submit" variant="secondary">
-            Apply
-          </Button>
         </form>
       </Card>
 
@@ -587,23 +684,27 @@ export function UsersTab() {
                           title="Manage user"
                           icon={<Pencil className="size-4" aria-hidden />}
                         />
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => setResetTarget(user)}
-                          aria-label={`Reset password for ${user.email}`}
-                          title="Reset password"
-                          icon={<KeyRound className="size-4" aria-hidden />}
-                        />
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => setDeleteTarget(user)}
-                          disabled={isSelf}
-                          aria-label={`Delete ${user.email}`}
-                          title={isSelf ? "You can't delete your own account" : "Delete user"}
-                          icon={<Trash2 className="size-4 text-red-500" aria-hidden />}
-                        />
+                        {isSuperadmin || user.platform_role !== "superadmin" ? (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => setResetTarget(user)}
+                            aria-label={`Reset password for ${user.email}`}
+                            title="Reset password"
+                            icon={<KeyRound className="size-4" aria-hidden />}
+                          />
+                        ) : null}
+                        {isSuperadmin && (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => setDeleteTarget(user)}
+                            disabled={isSelf}
+                            aria-label={`Delete ${user.email}`}
+                            title={isSelf ? "You can't delete your own account" : "Delete user"}
+                            icon={<Trash2 className="size-4 text-red-500" aria-hidden />}
+                          />
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -653,6 +754,8 @@ export function UsersTab() {
 
       <CreateUserDialog
         open={createOpen}
+        canEscalate={isSuperadmin}
+        workspaces={me.data?.memberships ?? []}
         onClose={() => setCreateOpen(false)}
         onCreated={({ email, password }) => {
           if (password) {
@@ -666,6 +769,7 @@ export function UsersTab() {
           key={manageTarget.id}
           user={manageTarget}
           isSelf={manageTarget.id === selfId}
+          canManageSuperadmin={isSuperadmin}
           onClose={() => setManageTarget(null)}
         />
       )}

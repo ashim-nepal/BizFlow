@@ -3,15 +3,19 @@ import {
   useMutation,
   useQuery,
   useQueryClient,
+  type QueryClient,
 } from "@tanstack/react-query";
 
 import { api } from "@/lib/api";
 import type {
+  AdminActivityList,
+  AdminActivityQuery,
   AdminAnalytics,
   AdminDemoConfig,
   AdminDemoConfigUpdateInput,
   AdminDemoPurgeResult,
   AdminInfo,
+  AdminOrgDetail,
   AdminOrgList,
   AdminOrgQuery,
   AdminPasswordResetResult,
@@ -34,9 +38,22 @@ export const adminKeys = {
   demoConfig: ["admin", "demo-config"] as const,
   users: (params: AdminUserQuery) => ["admin", "users", params] as const,
   user: (id: string) => ["admin", "user", id] as const,
+  userActivity: (id: string, params: AdminActivityQuery) =>
+    ["admin", "user-activity", id, params] as const,
   orgs: (params: AdminOrgQuery) => ["admin", "orgs", params] as const,
+  org: (id: string) => ["admin", "org", id] as const,
+  activity: (params: AdminActivityQuery) => ["admin", "activity", params] as const,
   analytics: (days: number) => ["admin", "analytics", days] as const,
 };
+
+/**
+ * Instant refresh (T-338): every admin mutation invalidates the whole
+ * admin query tree, so lists/details/activity/analytics update the moment
+ * a create/update/delete completes — no manual page refresh needed.
+ */
+function invalidateAdmin(qc: QueryClient): void {
+  void qc.invalidateQueries({ queryKey: ["admin"] });
+}
 
 /** Dashboard KPIs / timeseries / breakdowns (T-270). */
 export function useAdminAnalytics(days = 30) {
@@ -91,10 +108,7 @@ export function useCreateAdmin() {
       const { data } = await api.post<TempPasswordResult>("/admin/admins", input);
       return data;
     },
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: adminKeys.admins });
-      void qc.invalidateQueries({ queryKey: adminKeys.stats });
-    },
+    onSuccess: () => invalidateAdmin(qc),
   });
 }
 
@@ -107,10 +121,7 @@ export function useUpdateAdmin() {
       });
       return data;
     },
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: adminKeys.admins });
-      void qc.invalidateQueries({ queryKey: adminKeys.stats });
-    },
+    onSuccess: () => invalidateAdmin(qc),
   });
 }
 
@@ -121,9 +132,7 @@ export function useResetAdminPassword() {
       const { data } = await api.post<TempPasswordResult>(`/admin/admins/${id}/reset-password`);
       return data;
     },
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: adminKeys.admins });
-    },
+    onSuccess: () => invalidateAdmin(qc),
   });
 }
 
@@ -156,11 +165,7 @@ export function useCreateAdminUser() {
       const { data } = await api.post<AdminUserCreated>("/admin/users", input);
       return data;
     },
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ["admin", "users"] });
-      void qc.invalidateQueries({ queryKey: adminKeys.stats });
-      void qc.invalidateQueries({ queryKey: ["admin", "orgs"] });
-    },
+    onSuccess: () => invalidateAdmin(qc),
   });
 }
 
@@ -174,12 +179,7 @@ export function useUpdateAdminUser() {
       );
       return data;
     },
-    onSuccess: (_data, variables) => {
-      void qc.invalidateQueries({ queryKey: ["admin", "users"] });
-      void qc.invalidateQueries({ queryKey: adminKeys.user(variables.id) });
-      void qc.invalidateQueries({ queryKey: adminKeys.admins });
-      void qc.invalidateQueries({ queryKey: adminKeys.stats });
-    },
+    onSuccess: () => invalidateAdmin(qc),
   });
 }
 
@@ -192,11 +192,7 @@ export function useDeleteAdminUser() {
       );
       return data;
     },
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ["admin", "users"] });
-      void qc.invalidateQueries({ queryKey: adminKeys.stats });
-      void qc.invalidateQueries({ queryKey: ["admin", "orgs"] });
-    },
+    onSuccess: () => invalidateAdmin(qc),
   });
 }
 
@@ -209,10 +205,7 @@ export function useResetUserPassword() {
       );
       return data;
     },
-    onSuccess: (_data, id) => {
-      void qc.invalidateQueries({ queryKey: adminKeys.user(id) });
-      void qc.invalidateQueries({ queryKey: ["admin", "users"] });
-    },
+    onSuccess: () => invalidateAdmin(qc),
   });
 }
 
@@ -225,10 +218,7 @@ export function useRevokeUserSessions() {
       );
       return data;
     },
-    onSuccess: (_data, id) => {
-      void qc.invalidateQueries({ queryKey: adminKeys.user(id) });
-      void qc.invalidateQueries({ queryKey: adminKeys.stats });
-    },
+    onSuccess: () => invalidateAdmin(qc),
   });
 }
 
@@ -243,6 +233,44 @@ export function useAdminOrganizations(params: AdminOrgQuery) {
   });
 }
 
+/** Workspace detail: creator, owner, members, counts, recent activity (T-273). */
+export function useAdminOrganization(id: string | null) {
+  return useQuery({
+    queryKey: adminKeys.org(id ?? ""),
+    queryFn: async () => {
+      const { data } = await api.get<AdminOrgDetail>(`/admin/organizations/${id}`);
+      return data;
+    },
+    enabled: Boolean(id),
+  });
+}
+
+/** Platform-wide audit feed (T-274). */
+export function useAdminActivity(params: AdminActivityQuery) {
+  return useQuery({
+    queryKey: adminKeys.activity(params),
+    queryFn: async () => {
+      const { data } = await api.get<AdminActivityList>("/admin/activity", { params });
+      return data;
+    },
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** One user's audit trail (user logs, T-274). */
+export function useUserActivity(id: string | null, params: AdminActivityQuery = {}) {
+  return useQuery({
+    queryKey: adminKeys.userActivity(id ?? "", params),
+    queryFn: async () => {
+      const { data } = await api.get<AdminActivityList>(`/admin/users/${id}/activity`, {
+        params,
+      });
+      return data;
+    },
+    enabled: Boolean(id),
+  });
+}
+
 export function useDeleteOrganization() {
   const qc = useQueryClient();
   return useMutation({
@@ -252,11 +280,7 @@ export function useDeleteOrganization() {
       );
       return data;
     },
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ["admin", "orgs"] });
-      void qc.invalidateQueries({ queryKey: ["admin", "users"] });
-      void qc.invalidateQueries({ queryKey: adminKeys.stats });
-    },
+    onSuccess: () => invalidateAdmin(qc),
   });
 }
 
@@ -268,9 +292,8 @@ export function useUpdateDemoConfig() {
       return data;
     },
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: adminKeys.demoConfig });
+      invalidateAdmin(qc);
       void qc.invalidateQueries({ queryKey: ["auth", "demo-config"] });
-      void qc.invalidateQueries({ queryKey: adminKeys.stats });
     },
   });
 }
@@ -282,11 +305,7 @@ export function usePurgeDemos() {
       const { data } = await api.post<AdminDemoPurgeResult>("/admin/demo/purge");
       return data;
     },
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: adminKeys.demoConfig });
-      void qc.invalidateQueries({ queryKey: adminKeys.stats });
-      void qc.invalidateQueries({ queryKey: ["admin", "users"] });
-    },
+    onSuccess: () => invalidateAdmin(qc),
   });
 }
 

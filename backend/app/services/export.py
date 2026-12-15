@@ -109,8 +109,19 @@ def _build_users(
     platform_role: str | None = None,
     is_demo: bool | None = None,
     is_active: bool | None = None,
+    org_ids: Any = None,
 ) -> ExportTable:
     conditions = []
+    # Tenant scope (T-275): platform admins export only their own users.
+    if org_ids is not None:
+        conditions.append(
+            User.id.in_(
+                select(Membership.user_id).where(
+                    Membership.organization_id.in_(org_ids),
+                    Membership.status == "active",
+                )
+            )
+        )
     if q and q.strip():
         needle = f"%{q.strip()}%"
         conditions.append(or_(User.email.ilike(needle), User.full_name.ilike(needle)))
@@ -190,8 +201,11 @@ def _build_users(
     )
 
 
-def _build_organizations(db: Session, *, q: str | None = None) -> ExportTable:
+def _build_organizations(db: Session, *, q: str | None = None, org_ids: Any = None) -> ExportTable:
     conditions = []
+    # Tenant scope (T-275): platform admins export only their workspaces.
+    if org_ids is not None:
+        conditions.append(Organization.id.in_(org_ids) if org_ids else Organization.id.is_(None))
     if q and q.strip():
         needle = f"%{q.strip()}%"
         conditions.append(
@@ -247,12 +261,24 @@ def _build_organizations(db: Session, *, q: str | None = None) -> ExportTable:
 
 
 def _build_activity(
-    db: Session, *, days: int = 30, action: str | None = None
+    db: Session, *, days: int = 30, action: str | None = None,
+    org_ids: Any = None, actor_user_id: Any = None,
 ) -> ExportTable:
     from datetime import timedelta
 
     start = utcnow() - timedelta(days=days)
     conditions = [AuditLog.created_at >= start]
+    # Tenant scope (T-275): own-workspace activity + the exporter's own.
+    if org_ids is not None:
+        if org_ids:
+            conditions.append(
+                or_(
+                    AuditLog.organization_id.in_(org_ids),
+                    AuditLog.actor_user_id == actor_user_id,
+                )
+            )
+        elif actor_user_id is not None:
+            conditions.append(AuditLog.actor_user_id == actor_user_id)
     if action and action.strip():
         conditions.append(AuditLog.action == action.strip())
     logs = (

@@ -175,6 +175,15 @@ class AdminOrgOut(_Base):
     member_count: int = 0
     created_at: datetime
     archived_at: datetime | None = None
+    # Directory enrichment (T-273): who created it, who owns it, tenant size.
+    created_by_id: uuid.UUID | None = None
+    created_by_email: str | None = None
+    created_by_name: str | None = None
+    owner_email: str | None = None
+    project_count: int = 0
+    customer_count: int = 0
+    invoice_count: int = 0
+    task_count: int = 0
 
 
 class AdminOrgListOut(_Base):
@@ -182,6 +191,42 @@ class AdminOrgListOut(_Base):
     total: int
     page: int
     page_size: int
+
+
+class AdminOrgMemberOut(_Base):
+    user_id: uuid.UUID
+    email: str
+    full_name: str
+    platform_role: str
+    role: str
+    status: str
+    created_at: datetime
+
+
+class AdminActivityEntryOut(_Base):
+    id: uuid.UUID
+    action: str
+    actor_user_id: uuid.UUID | None = None
+    actor_email: str | None = None
+    actor_name: str | None = None
+    organization_id: uuid.UUID | None = None
+    organization_name: str | None = None
+    target_type: str | None = None
+    target_id: uuid.UUID | None = None
+    created_at: datetime
+    metadata: dict | None = None
+
+
+class AdminActivityListOut(_Base):
+    items: list[AdminActivityEntryOut]
+    total: int
+    page: int
+    page_size: int
+
+
+class AdminOrgDetailOut(AdminOrgOut):
+    members: list[AdminOrgMemberOut] = Field(default_factory=list)
+    recent_activity: list[AdminActivityEntryOut] = Field(default_factory=list)
 
 
 # --------------------------------------------------------------------------

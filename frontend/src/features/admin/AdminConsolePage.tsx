@@ -3,6 +3,7 @@ import {
   Building2,
   KeyRound,
   RefreshCw,
+  ScrollText,
   ShieldCheck,
   Sparkles,
   UserCheck,
@@ -23,6 +24,8 @@ import { Card } from "@/components/ui/Card";
 import { Dialog } from "@/components/ui/Dialog";
 import { Input } from "@/components/ui/Input";
 import { useToast } from "@/components/ui/toast-context";
+import { AccountSecurityTab } from "@/features/admin/AccountSecurityTab";
+import { ActivityTab } from "@/features/admin/ActivityTab";
 import { DemoTab } from "@/features/admin/DemoTab";
 import {
   useAdmins,
@@ -31,23 +34,34 @@ import {
   useUpdateAdmin,
 } from "@/features/admin/hooks";
 import { OverviewTab } from "@/features/admin/OverviewTab";
+import { OrgOverviewTab } from "@/features/admin/OrgOverviewTab";
 import { OrganizationsTab } from "@/features/admin/OrganizationsTab";
 import { SecurityTab } from "@/features/admin/SecurityTab";
 import { TempPasswordDialog } from "@/features/admin/TempPasswordDialog";
 import { UsersTab } from "@/features/admin/UsersTab";
+import { useMe } from "@/features/auth/hooks";
 import { errorMessage } from "@/lib/errors";
 import { logError } from "@/lib/logger";
 import type { AdminInfo, TempPasswordResult } from "@/lib/types";
 import { usePageTitle } from "@/lib/usePageTitle";
 
-type TabId = "overview" | "users" | "admins" | "organizations" | "demo" | "security";
+type TabId = "overview" | "users" | "admins" | "organizations" | "activity" | "demo" | "security";
 
-const TABS: { id: TabId; label: string; icon: typeof Users }[] = [
+interface TabDef {
+  id: TabId;
+  label: string;
+  icon: typeof Users;
+  /** Superadmin-only areas stay hidden for platform admins (T-272). */
+  superadminOnly?: boolean;
+}
+
+const TABS: TabDef[] = [
   { id: "overview", label: "Overview", icon: Activity },
   { id: "users", label: "Users", icon: Users },
-  { id: "admins", label: "Administrators", icon: ShieldCheck },
+  { id: "admins", label: "Administrators", icon: ShieldCheck, superadminOnly: true },
   { id: "organizations", label: "Workspaces", icon: Building2 },
-  { id: "demo", label: "Demo & signup", icon: Sparkles },
+  { id: "activity", label: "Activity logs", icon: ScrollText },
+  { id: "demo", label: "Demo & signup", icon: Sparkles, superadminOnly: true },
   { id: "security", label: "Security", icon: KeyRound },
 ];
 
@@ -340,13 +354,19 @@ function AdministratorsTab() {
 /* -------------------------------------------------------------------------- */
 
 export function AdminConsolePage() {
-  usePageTitle("Superadmin console — BizFlow");
+  usePageTitle("Admin console — BizFlow");
+  const { data } = useMe();
+  const isSuperadmin = data?.user.platform_role === "superadmin";
   const [tab, setTab] = useState<TabId>("overview");
+  const visibleTabs = TABS.filter((item) => !item.superadminOnly || isSuperadmin);
 
   return (
-    <AppShell title="Superadmin console" subtitle="Platform-wide administration">
+    <AppShell
+      title={isSuperadmin ? "Superadmin console" : "Admin console"}
+      subtitle={isSuperadmin ? "Platform-wide administration" : "Platform operations"}
+    >
       <div className="mb-6 flex gap-1 overflow-x-auto rounded-xl border border-slate-200 bg-white p-1.5 card-shadow">
-        {TABS.map((item) => {
+        {visibleTabs.map((item) => {
           const active = tab === item.id;
           return (
             <button
@@ -368,12 +388,15 @@ export function AdminConsolePage() {
       </div>
 
       <div className="animate-fade-in" key={tab}>
-        {tab === "overview" && <OverviewTab />}
+        {tab === "overview" &&
+          (isSuperadmin ? <OverviewTab /> : <OrgOverviewTab />)}
         {tab === "users" && <UsersTab />}
-        {tab === "admins" && <AdministratorsTab />}
+        {tab === "admins" && isSuperadmin && <AdministratorsTab />}
         {tab === "organizations" && <OrganizationsTab />}
-        {tab === "demo" && <DemoTab />}
-        {tab === "security" && <SecurityTab />}
+        {tab === "activity" && <ActivityTab />}
+        {tab === "demo" && isSuperadmin && <DemoTab />}
+        {tab === "security" &&
+          (isSuperadmin ? <SecurityTab /> : <AccountSecurityTab />)}
       </div>
     </AppShell>
   );

@@ -1,10 +1,16 @@
-"""Superadmin console API (T-220 – T-229, T-238 – T-239).
+"""Admin portal API (T-220 – T-229, T-238 – T-239; tiers T-272 – T-274).
 
-Every route behind this router requires ``platform_role == "superadmin"``.
-The console is the platform control plane: full user directory (all roles
-and demo accounts), create/update/delete, password resets, session
-revocation, organization cleanup, runtime demo controls, and a
-deliberately high-friction superadmin password change.
+Two access tiers sit behind this router:
+
+- **Platform admin + superadmin** (router-level ``require_platform_admin``):
+  day-to-day operations — platform stats/analytics/exports, the full user
+  and workspace directories (incl. creator/owner/counts and detail views),
+  creating standard users, updating accounts, password resets and session
+  revocation for non-superadmin accounts, and the audit activity feeds.
+- **Superadmin only** (per-endpoint): managing platform admins, deleting
+  users/workspaces, runtime demo controls, and the superadmin's own
+  password change. Platform admins can never modify superadmin accounts
+  or grant admin/superadmin roles.
 
 Admin-created accounts receive a one-time copy-ready temporary password;
 only its Argon2id hash is stored.
@@ -20,7 +26,7 @@ from fastapi import APIRouter, Depends, Query, Request, Response, status
 from sqlalchemy import delete, func, or_, select, update as sa_update
 from sqlalchemy.orm import Session
 
-from app.api.deps import require_superadmin
+from app.api.deps import actor_org_ids, require_platform_admin, require_superadmin
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.errors import (
@@ -33,6 +39,7 @@ from app.core.errors import (
 from app.core.rate_limit import limiter
 from app.core.security import generate_temp_password, hash_password, verify_password
 from app.models import (
+    AuditLog,
     Customer,
     ExportJob,
     Invitation,
@@ -52,12 +59,16 @@ from app.modules.demo.service import (
     update_demo_settings,
 )
 from app.schemas.admin import (
+    AdminActivityEntryOut,
+    AdminActivityListOut,
     AdminCreateIn,
     AdminDemoConfigOut,
     AdminDemoConfigUpdateIn,
     AdminDemoPurgeOut,
     AdminMembershipOut,
+    AdminOrgDetailOut,
     AdminOrgListOut,
+    AdminOrgMemberOut,
     AdminOrgOut,
     AdminOut,
     AdminPasswordResetOut,
@@ -87,7 +98,9 @@ logger = logging.getLogger("bizflow.admin")
 router = APIRouter(
     prefix="/admin",
     tags=["admin"],
-    dependencies=[Depends(require_superadmin)],
+    # Tier 1 (platform admin + superadmin); sensitive routes add
+    # require_superadmin per-endpoint (T-272).
+    dependencies=[Depends(require_platform_admin)],
 )
 
 _ADMIN_ROLES = ("superadmin", "admin")
@@ -182,6 +195,203 @@ def _slugify(value: str) -> str:
     return slug[:40] or "workspace"
 
 
+def _require_can_manage(actor: User, target: User) -> None:
+    """Tier guard (T-272): platform admins never touch superadmin accounts."""
+    if actor.platform_role != "superadmin" and target.platform_role == "superadmin":
+        raise ForbiddenError(
+            "SUPERADMIN_PROTECTED",
+            "Only a superadmin can manage superadmin accounts.",
+        )
+
+
+def _shared_org_exists(db: Session, org_ids: set[uuid.UUID], user_id: uuid.UUID) -> bool:
+    if not org_ids:
+        return False
+    return (
+        db.execute(
+            select(Membership.id)
+            .where(
+                Membership.user_id == user_id,
+                Membership.organization_id.in_(org_ids),
+                Membership.status == "active",
+            )
+            .limit(1)
+        ).first()
+        is not None
+    )
+
+
+def _require_target_in_scope(db: Session, actor: User, target: User) -> None:
+    """Tenant guard (T-275): platform admins only touch users sharing one
+    of their workspaces. Non-disclosing 404 for out-of-scope targets."""
+    org_ids = actor_org_ids(db, actor)
+    if org_ids is None:
+        return
+    if not _shared_org_exists(db, org_ids, target.id):
+        raise NotFoundError("USER_NOT_FOUND", "That user account was not found.")
+
+
+def _creator_map(db: Session, orgs: list[Organization]) -> dict[uuid.UUID, User]:
+    ids = {org.created_by for org in orgs if org.created_by is not None}
+    if not ids:
+        return {}
+    rows = db.execute(select(User).where(User.id.in_(ids))).scalars().all()
+    return {user.id: user for user in rows}
+
+
+def _owner_email_map(db: Session, ids: list[uuid.UUID]) -> dict[uuid.UUID, str]:
+    if not ids:
+        return {}
+    rows = db.execute(
+        select(Membership.organization_id, User.email)
+        .join(User, User.id == Membership.user_id)
+        .where(
+            Membership.organization_id.in_(ids),
+            Membership.role == "owner",
+            Membership.status == "active",
+        )
+        .order_by(Membership.created_at.asc())
+    ).all()
+    owners: dict[uuid.UUID, str] = {}
+    for org_id, email in rows:
+        owners.setdefault(org_id, email)
+    return owners
+
+
+def _org_counts_map(db: Session, ids: list[uuid.UUID]) -> dict[uuid.UUID, dict[str, int]]:
+    counts: dict[uuid.UUID, dict[str, int]] = {
+        org_id: {"projects": 0, "customers": 0, "invoices": 0, "tasks": 0} for org_id in ids
+    }
+    if not ids:
+        return counts
+    specs = [
+        ("projects", Project, Project.archived_at.is_(None)),
+        ("customers", Customer, Customer.archived_at.is_(None)),
+        ("invoices", Invoice, None),
+        ("tasks", Task, None),
+    ]
+    for key, model, extra in specs:
+        conditions = [model.organization_id.in_(ids)]
+        if extra is not None:
+            conditions.append(extra)
+        rows = db.execute(
+            select(model.organization_id, func.count())
+            .where(*conditions)
+            .group_by(model.organization_id)
+        ).all()
+        for org_id, total in rows:
+            counts[org_id][key] = int(total)
+    return counts
+
+
+def _org_out(
+    org: Organization,
+    *,
+    member_count: int,
+    creator: User | None,
+    owner_email: str | None,
+    counts: dict[str, int],
+) -> AdminOrgOut:
+    return AdminOrgOut(
+        id=org.id,
+        name=org.name,
+        slug=org.slug,
+        is_demo=org.is_demo,
+        member_count=member_count,
+        created_at=org.created_at,
+        archived_at=org.archived_at,
+        created_by_id=org.created_by,
+        created_by_email=creator.email if creator else None,
+        created_by_name=creator.full_name if creator else None,
+        owner_email=owner_email,
+        project_count=counts.get("projects", 0),
+        customer_count=counts.get("customers", 0),
+        invoice_count=counts.get("invoices", 0),
+        task_count=counts.get("tasks", 0),
+    )
+
+
+def _enriched_org_out(db: Session, org: Organization) -> AdminOrgOut:
+    """Single-org enrichment (creator, owner, counts, active members)."""
+    member_count = int(
+        db.execute(
+            select(func.count())
+            .select_from(Membership)
+            .where(
+                Membership.organization_id == org.id,
+                Membership.status == "active",
+            )
+        ).scalar_one()
+    )
+    creators = _creator_map(db, [org])
+    owners = _owner_email_map(db, [org.id])
+    counts = _org_counts_map(db, [org.id])
+    return _org_out(
+        org,
+        member_count=member_count,
+        creator=creators.get(org.created_by) if org.created_by else None,
+        owner_email=owners.get(org.id),
+        counts=counts.get(org.id, {}),
+    )
+
+
+def _activity_entry(
+    log: AuditLog,
+    *,
+    actor_email: str | None = None,
+    actor_name: str | None = None,
+    organization_name: str | None = None,
+) -> AdminActivityEntryOut:
+    return AdminActivityEntryOut(
+        id=log.id,
+        action=log.action,
+        actor_user_id=log.actor_user_id,
+        actor_email=actor_email,
+        actor_name=actor_name,
+        organization_id=log.organization_id,
+        organization_name=organization_name,
+        target_type=log.target_type,
+        target_id=log.target_id,
+        created_at=log.created_at,
+        metadata=log.event_metadata,
+    )
+
+
+def _activity_page(
+    db: Session,
+    conditions: list,
+    *,
+    page: int,
+    page_size: int,
+) -> AdminActivityListOut:
+    total = int(
+        db.execute(
+            select(func.count())
+            .select_from(AuditLog)
+            .join(User, User.id == AuditLog.actor_user_id, isouter=True)
+            .where(*conditions)
+        ).scalar_one()
+    )
+    rows = db.execute(
+        select(AuditLog, User.email, User.full_name, Organization.name)
+        .join(User, User.id == AuditLog.actor_user_id, isouter=True)
+        .join(Organization, Organization.id == AuditLog.organization_id, isouter=True)
+        .where(*conditions)
+        .order_by(AuditLog.created_at.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    ).all()
+    return AdminActivityListOut(
+        items=[
+            _activity_entry(log, actor_email=email, actor_name=name, organization_name=org_name)
+            for log, email, name, org_name in rows
+        ],
+        total=total,
+        page=page,
+        page_size=page_size,
+    )
+
+
 # --------------------------------------------------------------------------
 # Admins (T-221 – T-224)
 # --------------------------------------------------------------------------
@@ -190,6 +400,7 @@ def _slugify(value: str) -> str:
 @router.get("/admins", response_model=list[AdminOut], summary="List platform admins")
 def list_admins(
     db: Session = Depends(get_db),
+    actor: User = Depends(require_superadmin),
 ) -> list[AdminOut]:
     admins = (
         db.execute(
@@ -327,8 +538,23 @@ def list_users(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
     db: Session = Depends(get_db),
+    actor: User = Depends(require_platform_admin),
 ) -> AdminUserListOut:
     conditions = []
+    # Tenant scope (T-275): platform admins see only users enrolled in
+    # their own workspaces; superadmins see everyone.
+    org_ids = actor_org_ids(db, actor)
+    if org_ids is not None:
+        if not org_ids:
+            return AdminUserListOut(items=[], total=0, page=page, page_size=page_size)
+        conditions.append(
+            User.id.in_(
+                select(Membership.user_id).where(
+                    Membership.organization_id.in_(org_ids),
+                    Membership.status == "active",
+                )
+            )
+        )
     if q and q.strip():
         needle = f"%{q.strip()}%"
         conditions.append(or_(User.email.ilike(needle), User.full_name.ilike(needle)))
@@ -376,8 +602,28 @@ def list_users(
 def create_user(
     payload: AdminUserCreateIn,
     db: Session = Depends(get_db),
-    actor: User = Depends(require_superadmin),
+    actor: User = Depends(require_platform_admin),
 ) -> AdminUserCreatedOut:
+    # Tier guard (T-272): platform admins create standard accounts only;
+    # granting admin/superadmin roles stays superadmin-only. Tenant guard
+    # (T-275): platform admins enroll users into their own workspaces.
+    if actor.platform_role != "superadmin":
+        if payload.platform_role != "user":
+            raise ForbiddenError(
+                "INSUFFICIENT_ROLE",
+                "Platform admins can only create standard user accounts.",
+            )
+        if payload.organization_id is None:
+            raise ForbiddenError(
+                "INSUFFICIENT_ROLE",
+                "Choose one of your workspaces to add this user to.",
+            )
+        if payload.organization_id not in (actor_org_ids(db, actor) or set()):
+            raise ForbiddenError(
+                "INSUFFICIENT_ROLE",
+                "You can only add users to your own workspaces.",
+            )
+
     email = payload.email.lower().strip()
     existing = db.execute(select(User).where(User.email == email)).scalars().first()
     if existing is not None:
@@ -463,10 +709,15 @@ def create_user(
     response_model=AdminUserDetailOut,
     summary="User detail with memberships and live sessions",
 )
-def get_user(user_id: uuid.UUID, db: Session = Depends(get_db)) -> AdminUserDetailOut:
+def get_user(
+    user_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_platform_admin),
+) -> AdminUserDetailOut:
     user = db.get(User, user_id)
     if user is None:
         raise NotFoundError("USER_NOT_FOUND", "That user account was not found.")
+    _require_target_in_scope(db, actor, user)
 
     memberships = _membership_map(db, [user.id])
     last_logins = _last_login_map(db, [user.id])
@@ -497,11 +748,26 @@ def update_user(
     user_id: uuid.UUID,
     payload: AdminUserUpdateIn,
     db: Session = Depends(get_db),
-    actor: User = Depends(require_superadmin),
+    actor: User = Depends(require_platform_admin),
 ) -> AdminUserOut:
     target = db.get(User, user_id)
     if target is None:
         raise NotFoundError("USER_NOT_FOUND", "That user account was not found.")
+
+    # Tier guards (T-272): platform admins cannot touch superadmin
+    # accounts or grant elevated platform roles. Tenant guard (T-275):
+    # targets must share one of the admin's workspaces.
+    _require_can_manage(actor, target)
+    _require_target_in_scope(db, actor, target)
+    if (
+        actor.platform_role != "superadmin"
+        and payload.platform_role in ("admin", "superadmin")
+        and payload.platform_role != target.platform_role
+    ):
+        raise ForbiddenError(
+            "INSUFFICIENT_ROLE",
+            "Only a superadmin can grant administrator roles.",
+        )
 
     if target.id == actor.id:
         if payload.is_active is False:
@@ -628,11 +894,13 @@ def delete_user(
 def reset_user_password(
     user_id: uuid.UUID,
     db: Session = Depends(get_db),
-    actor: User = Depends(require_superadmin),
+    actor: User = Depends(require_platform_admin),
 ) -> AdminPasswordResetOut:
     target = db.get(User, user_id)
     if target is None:
         raise NotFoundError("USER_NOT_FOUND", "That user account was not found.")
+    _require_can_manage(actor, target)
+    _require_target_in_scope(db, actor, target)
 
     temp_password = generate_temp_password()
     target.password_hash = hash_password(temp_password)
@@ -666,11 +934,13 @@ def reset_user_password(
 def revoke_user_sessions(
     user_id: uuid.UUID,
     db: Session = Depends(get_db),
-    actor: User = Depends(require_superadmin),
+    actor: User = Depends(require_platform_admin),
 ) -> RevokeSessionsOut:
     target = db.get(User, user_id)
     if target is None:
         raise NotFoundError("USER_NOT_FOUND", "That user account was not found.")
+    _require_can_manage(actor, target)
+    _require_target_in_scope(db, actor, target)
 
     revoked = revoke_all_user_sessions(db, target.id)
     write_audit(
@@ -683,6 +953,39 @@ def revoke_user_sessions(
     )
     db.commit()
     return RevokeSessionsOut(revoked=revoked)
+
+
+# --------------------------------------------------------------------------
+# Per-user audit activity (T-274) — "who did what" for one account
+# --------------------------------------------------------------------------
+
+
+@router.get(
+    "/users/{user_id}/activity",
+    response_model=AdminActivityListOut,
+    summary="Audit activity for one user (user logs)",
+)
+def get_user_activity(
+    user_id: uuid.UUID,
+    days: int = Query(default=30, ge=1, le=365),
+    action: str | None = Query(default=None, max_length=64),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=100),
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_platform_admin),
+) -> AdminActivityListOut:
+    user = db.get(User, user_id)
+    if user is None:
+        raise NotFoundError("USER_NOT_FOUND", "That user account was not found.")
+    _require_target_in_scope(db, actor, user)
+
+    conditions = [
+        AuditLog.actor_user_id == user.id,
+        AuditLog.created_at >= utcnow() - timedelta(days=days),
+    ]
+    if action:
+        conditions.append(AuditLog.action == action)
+    return _activity_page(db, conditions, page=page, page_size=page_size)
 
 
 # --------------------------------------------------------------------------
@@ -699,11 +1002,20 @@ def revoke_user_sessions(
 def provision_user(
     payload: ProvisionUserIn,
     db: Session = Depends(get_db),
-    actor: User = Depends(require_superadmin),
+    actor: User = Depends(require_platform_admin),
 ) -> ProvisionUserOut:
     organization = db.get(Organization, payload.organization_id)
     if organization is None or organization.archived_at is not None:
         raise NotFoundError("ORG_NOT_FOUND", "That workspace was not found.")
+
+    # Tenant guard (T-275): platform admins provision into their own orgs.
+    if actor.platform_role != "superadmin" and payload.organization_id not in (
+        actor_org_ids(db, actor) or set()
+    ):
+        raise ForbiddenError(
+            "INSUFFICIENT_ROLE",
+            "You can only add users to your own workspaces.",
+        )
 
     email = payload.email.lower().strip()
     existing = db.execute(select(User).where(User.email == email)).scalars().first()
@@ -755,8 +1067,15 @@ def list_organizations(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
     db: Session = Depends(get_db),
+    actor: User = Depends(require_platform_admin),
 ) -> AdminOrgListOut:
     conditions = []
+    # Tenant scope (T-275): platform admins only see their own workspaces.
+    org_ids = actor_org_ids(db, actor)
+    if org_ids is not None:
+        if not org_ids:
+            return AdminOrgListOut(items=[], total=0, page=page, page_size=page_size)
+        conditions.append(Organization.id.in_(org_ids))
     if q and q.strip():
         needle = f"%{q.strip()}%"
         conditions.append(or_(Organization.name.ilike(needle), Organization.slug.ilike(needle)))
@@ -779,30 +1098,97 @@ def list_organizations(
     )
     ids = [o.id for o in orgs]
     counts: dict[uuid.UUID, int] = {}
+    creators: dict[uuid.UUID, User] = {}
+    owners: dict[uuid.UUID, str] = {}
+    tenant_counts: dict[uuid.UUID, dict[str, int]] = {}
     if ids:
         rows = db.execute(
             select(Membership.organization_id, func.count())
-            .where(Membership.organization_id.in_(ids))
+            .where(
+                Membership.organization_id.in_(ids),
+                Membership.status == "active",
+            )
             .group_by(Membership.organization_id)
         ).all()
         counts = {org_id: int(count) for org_id, count in rows}
+        creators = _creator_map(db, orgs)
+        owners = _owner_email_map(db, ids)
+        tenant_counts = _org_counts_map(db, ids)
 
     return AdminOrgListOut(
         items=[
-            AdminOrgOut(
-                id=org.id,
-                name=org.name,
-                slug=org.slug,
-                is_demo=org.is_demo,
+            _org_out(
+                org,
                 member_count=counts.get(org.id, 0),
-                created_at=org.created_at,
-                archived_at=org.archived_at,
+                creator=creators.get(org.created_by) if org.created_by else None,
+                owner_email=owners.get(org.id),
+                counts=tenant_counts.get(org.id, {}),
             )
             for org in orgs
         ],
         total=total,
         page=page,
         page_size=page_size,
+    )
+
+
+@router.get(
+    "/organizations/{org_id}",
+    response_model=AdminOrgDetailOut,
+    summary="Workspace detail: creator, members, counts, recent activity",
+)
+def get_organization_detail(
+    org_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_platform_admin),
+) -> AdminOrgDetailOut:
+    org = db.get(Organization, org_id)
+    if org is None:
+        raise NotFoundError("ORG_NOT_FOUND", "That workspace was not found.")
+
+    # Tenant guard (T-275): non-disclosing 404 outside the admin's scope.
+    scoped = actor_org_ids(db, actor)
+    if scoped is not None and org.id not in scoped:
+        raise NotFoundError("ORG_NOT_FOUND", "That workspace was not found.")
+
+    base = _enriched_org_out(db, org)
+
+    member_rows = db.execute(
+        select(Membership, User)
+        .join(User, User.id == Membership.user_id)
+        .where(Membership.organization_id == org.id)
+        .order_by(Membership.created_at.asc())
+    ).all()
+    members = [
+        AdminOrgMemberOut(
+            user_id=user.id,
+            email=user.email,
+            full_name=user.full_name,
+            platform_role=user.platform_role,
+            role=membership.role,
+            status=membership.status,
+            created_at=membership.created_at,
+        )
+        for membership, user in member_rows
+    ]
+
+    activity_rows = db.execute(
+        select(AuditLog, User.email, User.full_name, Organization.name)
+        .join(User, User.id == AuditLog.actor_user_id, isouter=True)
+        .join(Organization, Organization.id == AuditLog.organization_id, isouter=True)
+        .where(AuditLog.organization_id == org.id)
+        .order_by(AuditLog.created_at.desc())
+        .limit(15)
+    ).all()
+    recent_activity = [
+        _activity_entry(log, actor_email=email, actor_name=name, organization_name=org_name)
+        for log, email, name, org_name in activity_rows
+    ]
+
+    return AdminOrgDetailOut(
+        **base.model_dump(),
+        members=members,
+        recent_activity=recent_activity,
     )
 
 
@@ -851,13 +1237,113 @@ def delete_organization(
 
 
 # --------------------------------------------------------------------------
+# Platform-wide audit activity feed (T-274)
+# --------------------------------------------------------------------------
+
+
+@router.get(
+    "/activity",
+    response_model=AdminActivityListOut,
+    summary="Platform audit activity feed (filterable, paginated)",
+)
+def list_activity(
+    q: str | None = Query(default=None, max_length=100),
+    action: str | None = Query(default=None, max_length=64),
+    organization_id: uuid.UUID | None = Query(default=None),
+    actor_user_id: uuid.UUID | None = Query(default=None),
+    days: int = Query(default=30, ge=1, le=365),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=100),
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_platform_admin),
+) -> AdminActivityListOut:
+    conditions = [AuditLog.created_at >= utcnow() - timedelta(days=days)]
+    # Tenant scope (T-275): platform admins see activity inside their own
+    # workspaces plus everything they personally carried out.
+    org_ids = actor_org_ids(db, actor)
+    if org_ids is not None:
+        if org_ids:
+            conditions.append(
+                or_(
+                    AuditLog.organization_id.in_(org_ids),
+                    AuditLog.actor_user_id == actor.id,
+                )
+            )
+        else:
+            conditions.append(AuditLog.actor_user_id == actor.id)
+    if q and q.strip():
+        needle = f"%{q.strip()}%"
+        conditions.append(
+            or_(AuditLog.action.ilike(needle), User.email.ilike(needle))
+        )
+    if action:
+        conditions.append(AuditLog.action == action)
+    if organization_id is not None:
+        conditions.append(AuditLog.organization_id == organization_id)
+    if actor_user_id is not None:
+        conditions.append(AuditLog.actor_user_id == actor_user_id)
+    return _activity_page(db, conditions, page=page, page_size=page_size)
+
+
+# --------------------------------------------------------------------------
 # Platform stats & demo settings (T-225, T-226, T-238)
 # --------------------------------------------------------------------------
 
 
 @router.get("/stats", response_model=AdminStatsOut, summary="Platform counters")
-def platform_stats(db: Session = Depends(get_db)) -> AdminStatsOut:
+def platform_stats(
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_platform_admin),
+) -> AdminStatsOut:
     now = utcnow()
+
+    # Tenant scope (T-275): platform admins get counters for their own
+    # workspaces' members only; superadmins get platform-wide counters.
+    org_ids = actor_org_ids(db, actor)
+    if org_ids is not None:
+        if not org_ids:
+            return AdminStatsOut(
+                users_total=0, users_active=0, organizations_total=0,
+                admins_total=0, sessions_active=0, demos_active=0,
+                demos_expired_unswept=0,
+            )
+        member_ids = list(
+            {
+                row[0]
+                for row in db.execute(
+                    select(Membership.user_id).where(
+                        Membership.organization_id.in_(org_ids),
+                        Membership.status == "active",
+                    )
+                ).all()
+            }
+        )
+
+        def _count(model, *conds) -> int:
+            return int(
+                db.execute(select(func.count()).select_from(model).where(*conds)).scalar_one()
+            )
+
+        return AdminStatsOut(
+            users_total=len(member_ids),
+            users_active=_count(User, User.id.in_(member_ids), User.is_active.is_(True)),
+            organizations_total=len(org_ids),
+            admins_total=_count(
+                User, User.id.in_(member_ids), User.platform_role.in_(_ADMIN_ROLES)
+            ),
+            sessions_active=_count(
+                UserSession,
+                UserSession.user_id.in_(member_ids),
+                UserSession.revoked_at.is_(None),
+                UserSession.expires_at > now,
+            ),
+            demos_active=_count(
+                User, User.id.in_(member_ids), User.is_demo.is_(True), User.expires_at > now
+            ),
+            demos_expired_unswept=_count(
+                User, User.id.in_(member_ids), User.is_demo.is_(True), User.expires_at <= now
+            ),
+        )
 
     users_total = int(db.execute(select(func.count()).select_from(User)).scalar_one())
     users_active = int(
@@ -968,6 +1454,7 @@ def update_demo_config(
 def purge_demo_accounts(
     request: Request,
     db: Session = Depends(get_db),
+    actor: User = Depends(require_superadmin),
 ) -> AdminDemoPurgeOut:
     purged = purge_all_demos(db)
     db.commit()

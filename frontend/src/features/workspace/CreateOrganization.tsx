@@ -41,6 +41,8 @@ export function CreateOrganization({ onCreated, compact = false }: CreateOrganiz
       void queryClient.invalidateQueries({ queryKey: authKeys.me });
       void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
       void queryClient.invalidateQueries({ queryKey: ["organizations"] });
+      // Instant refresh (T-338): admin workspace/user lists + stats/activity.
+      void queryClient.invalidateQueries({ queryKey: ["admin"] });
       toast.success(`Workspace "${organization.name}" created.`);
       setName("");
       onCreated?.(organization);

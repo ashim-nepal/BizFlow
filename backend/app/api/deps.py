@@ -184,6 +184,24 @@ def get_active_org(
     return OrgContext(organization=organization, membership=membership, user=ctx.user)
 
 
+def actor_org_ids(db: Session, user: User) -> set[uuid.UUID] | None:
+    """Workspace scope for portal endpoints (T-275).
+
+    Superadmins are unscoped (``None`` = platform-wide). Platform admins
+    are scoped to the workspaces they actively belong to — every admin
+    portal read/write must stay inside that set.
+    """
+    if user.platform_role == "superadmin":
+        return None
+    rows = db.execute(
+        select(Membership.organization_id).where(
+            Membership.user_id == user.id,
+            Membership.status == "active",
+        )
+    ).scalars().all()
+    return set(rows)
+
+
 def require_org_roles(*roles: str):
     def dependency(org: OrgContext = Depends(get_active_org)) -> OrgContext:
         # Superadmins bypass org-role gates (platform oversight, T-206);
