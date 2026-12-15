@@ -5,12 +5,21 @@
 
 ## Snapshot
 
-- **Last updated:** 2026-12-14
-- **Overall status:** Phase 1 complete except optional T-107 (Docker); Phase 2 auth + superadmin + demo system implemented and smoke-verified; superadmin console now includes a full user/workspace control plane, runtime demo tuning, and a hardened self password change (build+lint clean); org workspace dashboard (T-253/T-320) implemented and smoke-verified; org plumbing completed (T-206/T-240/T-241/T-242): role-based workspace creation (platform admin/superadmin), membership-verified org resolution with superadmin bypass, member inclusion; admin portal completed (T-272–T-274/T-336): two-tier portal access for platform admins, enriched workspace directory + detail, per-user and platform activity logs; admin tenant scoping (T-275/T-337): platform admins operate only inside their own workspaces with a graphical per-workspace overview; live search + instant refresh (T-338) across the portal
-- **Completed:** 88 / 153 tasks (+ 4 planning baseline docs)
+- **Last updated:** 2026-12-15
+- **Overall status:** Phase 1 complete except optional T-107 (Docker); Phase 2 auth + superadmin + demo system implemented and smoke-verified; superadmin console now includes a full user/workspace control plane, runtime demo tuning, and a hardened self password change (build+lint clean); org workspace dashboard (T-253/T-320) implemented and smoke-verified; org plumbing completed (T-206/T-240/T-241/T-242): role-based workspace creation (platform admin/superadmin), membership-verified org resolution with superadmin bypass, member inclusion; admin portal completed (T-272–T-274/T-336): two-tier portal access for platform admins, enriched workspace directory + detail, per-user and platform activity logs; admin tenant scoping (T-275/T-337): platform admins operate only inside their own workspaces with a graphical per-workspace overview; live search + instant refresh (T-338) across the portal; admin workspace operations + notices slice (T-339) implemented
+- **Completed:** 89 / 154 tasks (+ 4 planning baseline docs)
 - **In progress:** 3
 - **Remaining:** 65
 - **Blocked:** 0
+
+## 2026-12-15 - Admin portal operations + notices slice
+
+- Added admin-scoped workspace operations API (`/api/v1/admin/customers|projects|tasks|notices`, platform-admin scoped, audited, rate-limited) for creating/listing customers, projects, tasks, assigning project members, and sending in-app notices/letters by audience (`all_users` superadmin-only, workspace, project, selected users).
+- Added `project_members`, `notices`, `notice_recipients` models + migrations `c4d5e6f7a8b9...` and `d5e6f7a8b9c0...` (dedupe/enforce unique project name per workspace, case/space-insensitive). Migrations applied to configured DB (`alembic upgrade head`).
+- Extended admin portal UI: "Projects & tasks" split into clearer project/task sections with edit, status change, and disable/enable (no delete except superadmin delete endpoint); "Notices & letters" supports multi-user selection. Workspace details dialog now supports assigning existing users to a workspace and shows/removes members.
+- Multi-workspace access: a user keeps the single initial workspace chosen at creation and can gain more active workspace memberships from Manage user; all new memberships are member-role. Project member and task assignee selection is restricted to active members of the project's workspace for both admins and superadmins, with migration `e6f7a8b9c0d1` cleaning legacy invalid assignments and workspace removal clearing project roles/task assignments in that workspace.
+- Add-user-to-workspace 404 fixed: the running backend was stale (started without `--reload` before the new router existed); after restart, OpenAPI exposes `/api/v1/admin/organizations/{organization_id}/members`. Backend now returns a validation error for inactive users instead of a generic not-found.
+- Remaining for full CRM/domain scope: tenant-facing customer/project/task/invoice CRUD APIs (T-250..T-258), invoice PDF/rendering (T-259+), and end-to-end runtime verification of the new admin endpoints/UI.
 
 ## Status legend
 
@@ -181,6 +190,7 @@
 | T-336 Admin portal completion UI | [x] | `RequirePlatformAdmin` on `/admin`; role-aware tabs (Activity logs new; Administrators/Demo superadmin-only; Security = superadmin 2×/3× flow or standard change-password for admins); Workspaces enriched columns + detail dialog (creator/owner/members/counts/activity); Manage-user dialog locks superadmin accounts for admins + per-user activity feed; `npm run build` + lint pass. |
 | T-337 Admin workspace overview UI | [x] | `OrgOverviewTab` for platform admins: workspace selector (own memberships, synced with `X-Organization-Id` store/AppShell switcher), KPI cards + status bar charts + due-soon/overdue lists + recent activity from `GET /dashboard`; no-workspace empty state with create form. Create-user dialog requires picking an own workspace. Build+lint clean. |
 | T-338 Live search + instant refresh | [x] | Debounced (300 ms) auto-search on Users/Workspaces/Activity (no Apply button; page resets to 1); `invalidateAdmin()` (whole `["admin"]` tree) on every admin mutation + workspace creation, so lists refresh instantly after create/update/delete; QueryClient `staleTime` 10s + refetch-on-focus. Build+lint clean. |
+| T-339 Admin workspace operations + notices | [x] | Admin-scoped customers/projects/tasks/notices endpoints + portal tabs (Management/Notices); multi-workspace membership management (member-only add/remove); project/task assignment restricted to active workspace members; migrations `c4d5e6f7a8b9`, `d5e6f7a8b9c0`, `e6f7a8b9c0d1` applied; backend restarted and `/admin/organizations/{organization_id}/members` verified in OpenAPI; frontend lint/build pass. Tenant-facing T-250..T-258 remain. |
 | T-340 Form validation schemas | [ ] |  |
 | T-341 Accessibility pass | [ ] |  |
 | T-342 Responsive pass | [ ] |  |

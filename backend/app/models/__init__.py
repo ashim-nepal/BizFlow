@@ -1,15 +1,17 @@
-from app.models.audit_log import AuditLog
+﻿from app.models.audit_log import AuditLog
 from app.models.base import Base, TimestampMixin, utcnow
 from app.models.customer import Customer
 from app.models.export_job import ExportJob
+from app.models.invitation import Invitation
 from app.models.invoice import Invoice
 from app.models.invoice_item import InvoiceItem
-from app.models.invitation import Invitation
 from app.models.membership import Membership
+from app.models.notice import Notice, NoticeRecipient
 from app.models.organization import Organization
 from app.models.password_reset import PasswordResetToken
 from app.models.platform_setting import PlatformSetting
 from app.models.project import Project
+from app.models.project_member import ProjectMember
 from app.models.session import UserSession
 from app.models.task import Task
 from app.models.user import User
@@ -23,10 +25,13 @@ __all__ = [
     "InvoiceItem",
     "Invitation",
     "Membership",
+    "Notice",
+    "NoticeRecipient",
     "Organization",
     "PasswordResetToken",
     "PlatformSetting",
     "Project",
+    "ProjectMember",
     "Task",
     "TimestampMixin",
     "User",

@@ -405,3 +405,71 @@ export interface OrgMember {
   status: string;
   created_at: string;
 }
+  // --------------------------------------------------------------------------
+  // Admin management (projects/tasks/notices)
+  // --------------------------------------------------------------------------
+
+  export interface AdminCustomer {
+    id: string;
+    organization_id: string;
+    name: string;
+    email: string | null;
+    company: string | null;
+    created_at: string;
+  }
+
+  export interface AdminProject {
+    id: string;
+    organization_id: string;
+    organization_name: string | null;
+    customer_id: string | null;
+    customer_name: string | null;
+    name: string;
+    description: string | null;
+    status: string;
+    start_date: string | null;
+    due_date: string | null;
+    created_at: string;
+    archived_at: string | null;
+    is_active: boolean;
+    task_count: number;
+    member_count: number;
+  }
+
+  export interface AdminProjectMember {
+    user_id: string;
+    email: string;
+    full_name: string;
+    role: string;
+  }
+
+  export interface AdminTask {
+    id: string;
+    organization_id: string;
+    organization_name: string | null;
+    project_id: string | null;
+    project_name: string | null;
+    assignee_id: string | null;
+    assignee_name: string | null;
+    title: string;
+    description: string | null;
+    status: string;
+    priority: string;
+    due_date: string | null;
+    created_at: string;
+  }
+
+  export interface AdminNotice {
+    id: string;
+    organization_id: string | null;
+    organization_name: string | null;
+    project_id: string | null;
+    project_name: string | null;
+    kind: string;
+    title: string;
+    body: string;
+    audience_type: string;
+    recipient_count: number;
+    created_by_email: string | null;
+    created_at: string;
+  }

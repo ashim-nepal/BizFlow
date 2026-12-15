@@ -24,9 +24,13 @@ import { Input } from "@/components/ui/Input";
 import { Select } from "@/components/ui/Select";
 import { useToast } from "@/components/ui/toast-context";
 import {
+  useAddAdminOrgMember,
+  useAdminOrganizations,
+  useAdminUser,
   useAdminUsers,
   useCreateAdminUser,
   useDeleteAdminUser,
+  useRemoveAdminOrgMember,
   useResetUserPassword,
   useRevokeUserSessions,
   useUpdateAdminUser,
@@ -188,7 +192,7 @@ function CreateUserDialog({
             label="Workspace"
             value={orgId}
             onChange={(event) => setOrgId(event.target.value)}
-            hint="New users are added to one of your workspaces."
+            hint="Initial workspace only. More can be added from Manage user."
           >
             <option value="">Choose a workspace…</option>
             {workspaces.map((workspace) => (
@@ -258,6 +262,44 @@ function ManageUserDialog({
   const [active, setActive] = useState(user.is_active);
   const [extend, setExtend] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const detail = useAdminUser(user.id);
+  const orgs = useAdminOrganizations({ page: 1, page_size: 100 });
+  const addWorkspace = useAddAdminOrgMember();
+  const removeWorkspace = useRemoveAdminOrgMember();
+  const [workspaceId, setWorkspaceId] = useState("");
+  const [workspaceError, setWorkspaceError] = useState<string | null>(null);
+
+  const memberships = detail.data?.memberships ?? user.memberships;
+  const activeWorkspaceIds = new Set(
+    memberships.filter((m) => m.status === "active").map((m) => m.organization_id),
+  );
+  const workspaceOptions = (orgs.data?.items ?? []).filter(
+    (org) => !org.archived_at && !activeWorkspaceIds.has(org.id),
+  );
+
+  const onAddWorkspace = async () => {
+    if (!workspaceId) return;
+    setWorkspaceError(null);
+    try {
+      await addWorkspace.mutateAsync({ orgId: workspaceId, user_id: user.id, role: "member" });
+      setWorkspaceId("");
+      await detail.refetch();
+      toast.success(`${user.full_name} can now access that workspace.`);
+    } catch (err) {
+      setWorkspaceError(errorMessage(err));
+    }
+  };
+
+  const onRemoveWorkspace = async (orgId: string, orgName: string) => {
+    setWorkspaceError(null);
+    try {
+      await removeWorkspace.mutateAsync({ orgId, userId: user.id });
+      await detail.refetch();
+      toast.success(`${user.full_name} removed from ${orgName}.`);
+    } catch (err) {
+      setWorkspaceError(errorMessage(err));
+    }
+  };
 
   const save = async () => {
     setError(null);
@@ -375,6 +417,81 @@ function ManageUserDialog({
           Account is active
           {isSelf && <span className="text-xs font-normal text-slate-400">(you)</span>}
         </label>
+
+        <div className="space-y-3 border-t border-slate-100 pt-4">
+          <div>
+            <p className="text-sm font-semibold text-slate-800">Workspace access</p>
+            <p className="text-xs text-slate-500">
+              Users can be active in multiple workspaces. New memberships are assigned the member role.
+            </p>
+          </div>
+          {workspaceError && <Alert variant="error">{workspaceError}</Alert>}
+          {memberships.length === 0 && (
+            <p className="text-xs text-slate-400">This user has no workspace memberships.</p>
+          )}
+          <div className="max-h-44 space-y-1.5 overflow-y-auto">
+            {memberships.map((membership) => (
+              <div
+                key={membership.organization_id}
+                className="flex items-center justify-between gap-3 rounded-lg border border-slate-100 px-3 py-2"
+              >
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-medium text-slate-800">
+                    {membership.organization_name}
+                  </p>
+                  <p className="text-xs text-slate-500">
+                    {membership.role} · {membership.status}
+                  </p>
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  <Badge variant={membership.status === "active" ? "success" : "danger"} dot>
+                    {membership.status}
+                  </Badge>
+                  {membership.status === "active" && membership.role !== "owner" && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={locked}
+                      loading={removeWorkspace.isPending}
+                      onClick={() =>
+                        onRemoveWorkspace(membership.organization_id, membership.organization_name)
+                      }
+                    >
+                      Remove
+                    </Button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+          {!locked && (
+            <div className="grid gap-3 sm:grid-cols-[1fr_auto]">
+              <Select
+                label="Add workspace"
+                value={workspaceId}
+                onChange={(event) => setWorkspaceId(event.target.value)}
+                hint={workspaceOptions.length === 0 ? "No more available workspaces." : undefined}
+              >
+                <option value="">Select workspace</option>
+                {workspaceOptions.map((org) => (
+                  <option key={org.id} value={org.id}>
+                    {org.name}
+                  </option>
+                ))}
+              </Select>
+              <div className="self-end">
+                <Button
+                  onClick={onAddWorkspace}
+                  disabled={!workspaceId}
+                  loading={addWorkspace.isPending}
+                >
+                  Add as member
+                </Button>
+              </div>
+            </div>
+          )}
+        </div>
+
         {user.is_demo && (
           <div className="space-y-3 rounded-lg border border-amber-200 bg-amber-50/60 p-3">
             <div className="flex items-center gap-2 text-sm font-semibold text-amber-800">
