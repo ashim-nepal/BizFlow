@@ -8,7 +8,8 @@ import { Card, CardDescription, CardTitle } from "@/components/ui/Card";
 import { Input } from "@/components/ui/Input";
 import { useToast } from "@/components/ui/toast-context";
 import { authKeys } from "@/features/auth/hooks";
-import { api, setOrganizationId } from "@/lib/api";
+import { useWorkspace } from "@/features/workspace/WorkspaceContext";
+import { api } from "@/lib/api";
 import { errorMessage } from "@/lib/errors";
 import type { OrganizationSummary } from "@/lib/types";
 
@@ -28,6 +29,7 @@ export function CreateOrganization({ onCreated, compact = false }: CreateOrganiz
   const [name, setName] = useState("");
   const toast = useToast();
   const queryClient = useQueryClient();
+  const { setSelectedOrganizationId } = useWorkspace();
 
   const mutation = useMutation({
     mutationFn: async (workspaceName: string) => {
@@ -37,7 +39,7 @@ export function CreateOrganization({ onCreated, compact = false }: CreateOrganiz
       return data;
     },
     onSuccess: (organization) => {
-      setOrganizationId(organization.id);
+      setSelectedOrganizationId(organization.id);
       void queryClient.invalidateQueries({ queryKey: authKeys.me });
       void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
       void queryClient.invalidateQueries({ queryKey: ["organizations"] });

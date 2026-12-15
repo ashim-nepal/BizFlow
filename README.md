@@ -13,13 +13,63 @@ secure authentication, organization-level tenant isolation, backend
 authorization, relational data integrity, auditability, and privacy
 controls.
 
-> **Project status:** Planned / In development\
-> **Initial delivery target:** 12 development days at approximately 3--4
-> hours per day\
+> **Project status:** In active development — core platform implemented
+> (see `docs/TaskStatus.md` for live counts)\
 > **Scope:** A focused MVP with selected premium-quality user experience
 > features\
-> **Important:** Features described in this document are project goals
-> until implemented and verified by tests.
+> **Important:** Sections below mix implemented behavior with planned
+> scope; `docs/Tasks.md` is the source of truth for what is done vs
+> planned.
+
+------------------------------------------------------------------------
+
+## Quick start (implemented)
+
+Implemented today: authentication, sessions, CSRF/rate-limit hardening;
+organization plumbing with membership-verified workspace resolution and
+multi-workspace switching; superadmin console (analytics, user/workspace
+management, demo tuning, exports); platform-admin portal (tenant-scoped
+workspaces, projects/tasks, notices/letters, billing); member portal
+(dashboard, tasks with deadlines, projects with durations, inbox with
+replies, customers, invoices and collections with deposit transaction IDs,
+admin close/incomplete decisions, and a full status audit trail).
+`docs/Tasks.md` / `docs/TaskStatus.md` track exactly what is done.
+
+### Prerequisites
+
+- Python 3.11+, Node 20+, PostgreSQL
+
+### Backend
+
+```powershell
+cd backend
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+Copy-Item .env.example .env   # set DATABASE_URL (or DB_*), SECRET_KEY, seeds
+python -m alembic upgrade head
+python -m app.cli seed-superadmin
+uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+### Frontend
+
+```powershell
+cd frontend
+npm install
+npm run dev        # http://localhost:5173 (VITE_API_URL defaults to http://127.0.0.1:8000)
+npm run lint
+npm run build
+```
+
+### Key environment variables
+
+Backend (`.env`, see `backend/.env.example`): `DATABASE_URL` (or
+`DB_HOST`/`DB_PORT`/`DB_NAME`/`DB_USER`/`DB_PASSWORD`), `SECRET_KEY`,
+`SESSION_COOKIE_NAME`, `SESSION_TTL_SECONDS`, `FRONTEND_URL`,
+`CORS_ORIGINS`, `DEMO_MODE_ENABLED`, and the `SUPERADMIN_EMAIL` /
+`SUPERADMIN_PASSWORD` / `SUPERADMIN_FULL_NAME` seed values.
+Frontend: `VITE_API_URL`, `VITE_APP_NAME`, `VITE_DEMO_MODE`.
 
 ------------------------------------------------------------------------
 

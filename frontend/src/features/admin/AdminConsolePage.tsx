@@ -4,6 +4,7 @@ import {
   Building2,
   KeyRound,
   Megaphone,
+  Receipt,
   RefreshCw,
   ScrollText,
   ShieldCheck,
@@ -36,7 +37,9 @@ import {
   useUpdateAdmin,
 } from "@/features/admin/hooks";
 import { ManagementTab } from "@/features/admin/ManagementTab";
+import { BillingTab } from "@/features/admin/BillingTab";
 import { NoticesTab } from "@/features/admin/NoticesTab";
+import { useUnreadCount } from "@/features/notices/hooks";
 import { OverviewTab } from "@/features/admin/OverviewTab";
 import { OrgOverviewTab } from "@/features/admin/OrgOverviewTab";
 import { OrganizationsTab } from "@/features/admin/OrganizationsTab";
@@ -49,7 +52,7 @@ import { logError } from "@/lib/logger";
 import type { AdminInfo, TempPasswordResult } from "@/lib/types";
 import { usePageTitle } from "@/lib/usePageTitle";
 
-type TabId = "overview" | "users" | "admins" | "organizations" | "management" | "notices" | "activity" | "demo" | "security";
+type TabId = "overview" | "users" | "admins" | "organizations" | "management" | "billing" | "notices" | "activity" | "demo" | "security";
 
 interface TabDef {
   id: TabId;
@@ -65,6 +68,7 @@ const TABS: TabDef[] = [
   { id: "admins", label: "Administrators", icon: ShieldCheck, superadminOnly: true },
   { id: "organizations", label: "Workspaces", icon: Building2 },
   { id: "management", label: "Projects & tasks", icon: BriefcaseBusiness },
+  { id: "billing", label: "Billing & collections", icon: Receipt },
   { id: "notices", label: "Notices & letters", icon: Megaphone },
   { id: "activity", label: "Activity logs", icon: ScrollText },
   { id: "demo", label: "Demo & signup", icon: Sparkles, superadminOnly: true },
@@ -167,7 +171,7 @@ function AdministratorsTab() {
       )}
 
       <Card padded={false} className="overflow-hidden">
-        <div className="overflow-x-auto">
+        <div className="nice-scroll overflow-x-auto">
           <table className="w-full min-w-[760px] text-left text-sm">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50/80 text-xs font-semibold tracking-wide text-slate-500 uppercase">
@@ -364,6 +368,8 @@ export function AdminConsolePage() {
   const { data } = useMe();
   const isSuperadmin = data?.user.platform_role === "superadmin";
   const [tab, setTab] = useState<TabId>("overview");
+  const { data: unread } = useUnreadCount();
+  const unreadCount = unread?.count ?? 0;
   const visibleTabs = TABS.filter((item) => !item.superadminOnly || isSuperadmin);
 
   return (
@@ -388,6 +394,14 @@ export function AdminConsolePage() {
             >
               <item.icon className="size-4" aria-hidden />
               {item.label}
+              {item.id === "notices" && unreadCount > 0 && (
+                <span
+                  className="ml-0.5 inline-flex min-w-5 items-center justify-center rounded-full bg-rose-500 px-1.5 py-0.5 text-[10px] leading-none font-bold text-white"
+                  aria-label={`${unreadCount} unread`}
+                >
+                  {unreadCount > 99 ? "99+" : unreadCount}
+                </span>
+              )}
             </button>
           );
         })}
@@ -400,6 +414,7 @@ export function AdminConsolePage() {
         {tab === "admins" && isSuperadmin && <AdministratorsTab />}
         {tab === "organizations" && <OrganizationsTab />}
         {tab === "management" && <ManagementTab />}
+        {tab === "billing" && <BillingTab />}
         {tab === "notices" && <NoticesTab />}
         {tab === "activity" && <ActivityTab />}
         {tab === "demo" && isSuperadmin && <DemoTab />}

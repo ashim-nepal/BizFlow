@@ -1,12 +1,16 @@
+import { useState } from "react";
 import {
   ArrowDownRight,
   CalendarClock,
+  CheckCircle2,
   Clock,
+  Inbox,
   ListTodo,
+  NotebookPen,
   Users,
 } from "lucide-react";
 import { Link } from "react-router-dom";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import {
   Bar,
   BarChart,
@@ -17,15 +21,19 @@ import {
   YAxis,
 } from "recharts";
 
-import { PageLoading } from "@/components/layout/AppShell";
+import { AppShell, PageLoading } from "@/components/layout/AppShell";
+import { DueDateText } from "@/components/ui/DueDate";
 import { Alert } from "@/components/ui/Alert";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardDescription, CardTitle } from "@/components/ui/Card";
 import { useMe } from "@/features/auth/hooks";
 import { CreateOrganization } from "@/features/workspace/CreateOrganization";
-import { api, setOrganizationId } from "@/lib/api";
+import { useMyDashboard } from "@/features/workspace/hooks";
+import { useActiveOrganizationId, useWorkspace } from "@/features/workspace/WorkspaceContext";
+import { api } from "@/lib/api";
 import { ApiError } from "@/lib/errors";
+import { usePageTitle } from "@/lib/usePageTitle";
 import type { DashboardSummary } from "@/lib/types";
 
 const STATUS_COLORS: Record<string, string> = {
@@ -98,9 +106,7 @@ function TaskList({ items }: { items: { id: string; title: string; status: strin
         >
           <span className="min-w-0 text-sm text-slate-800">{item.title}</span>
           <span className="flex shrink-0 items-center gap-2 text-xs text-slate-500">
-            {item.due_date && (
-              <span>{new Date(`${item.due_date}T00:00:00`).toLocaleDateString()}</span>
-            )}
+            {item.due_date && <DueDateText date={item.due_date} status={item.status} />}
             <Badge variant={item.status === "done" ? "success" : "neutral"}>{item.status}</Badge>
           </span>
         </li>
@@ -119,7 +125,7 @@ interface AdminOrgPickItem {
 
 /** Shown when the caller has no resolvable workspace (T-240/T-241 states). */
 function NoWorkspaceState({ isSuperadmin, canCreate }: { isSuperadmin: boolean; canCreate: boolean }) {
-  const queryClient = useQueryClient();
+  const { setSelectedOrganizationId } = useWorkspace();
   const { data: orgs } = useQuery({
     queryKey: ["admin", "organizations", "picker"],
     queryFn: async () => {
@@ -134,8 +140,8 @@ function NoWorkspaceState({ isSuperadmin, canCreate }: { isSuperadmin: boolean; 
   });
 
   const pick = (organizationId: string) => {
-    setOrganizationId(organizationId);
-    void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+    // Org-scoped query keys pick up the new workspace automatically.
+    setSelectedOrganizationId(organizationId);
   };
 
   return (
@@ -175,47 +181,193 @@ function NoWorkspaceState({ isSuperadmin, canCreate }: { isSuperadmin: boolean; 
   );
 }
 
-export function DashboardPage() {
-  const { data: me } = useMe();
-  const { data, isLoading, isError, error } = useQuery({
-    queryKey: ["dashboard"],
-    queryFn: async () => {
-      const { data } = await api.get<DashboardSummary>("/dashboard", { silentError: true });
-      return data;
-    },
-  });
+/* -------------------------------------------------------------------------- */
+/* My work (personal) tab                                                      */
+/* -------------------------------------------------------------------------- */
+
+function MyWorkTab() {
+  const { data, isLoading, isError } = useMyDashboard();
 
   if (isLoading) return <PageLoading />;
-
-  const code = error instanceof ApiError ? error.code : null;
-  if (code && ORG_ERROR_CODES.has(code)) {
-    const role = me?.user.platform_role;
-    return (
-      <NoWorkspaceState
-        isSuperadmin={role === "superadmin"}
-        canCreate={role === "superadmin" || role === "admin"}
-      />
-    );
-  }
-
   if (isError || !data) {
     return (
-      <Alert variant="error">Couldn't load the workspace dashboard. Refresh and try again.</Alert>
+      <Alert variant="error">Couldn't load your personal dashboard. Refresh and try again.</Alert>
     );
   }
 
   return (
     <div className="space-y-5">
-      <div>
-        <h2 className="text-lg font-semibold tracking-tight text-slate-900">
-          {data.organization_name} dashboard
-        </h2>
-        <p className="text-sm text-slate-500">
-          Workspace metrics, task health and recent activity.
-        </p>
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <StatCard
+          label="Open tasks"
+          value={data.my_tasks_open}
+          hint="assigned to you"
+          icon={ListTodo}
+          tone="bg-brand-50 text-brand-600"
+        />
+        <StatCard
+          label="Completed"
+          value={data.my_tasks_done}
+          hint="all time"
+          icon={CheckCircle2}
+          tone="bg-emerald-50 text-emerald-600"
+        />
+        <StatCard
+          label="Overdue"
+          value={data.my_tasks_overdue}
+          hint="past due date"
+          icon={ArrowDownRight}
+          tone="bg-rose-50 text-rose-600"
+        />
+        <StatCard
+          label="Due soon"
+          value={data.my_tasks_due_soon}
+          hint="next 7 days"
+          icon={Clock}
+          tone="bg-amber-50 text-amber-600"
+        />
+        <StatCard
+          label="Unread notices"
+          value={data.unread_notices}
+          hint="in your inbox"
+          icon={Inbox}
+          tone="bg-violet-50 text-violet-600"
+        />
+        <StatCard
+          label="My projects"
+          value={data.my_projects_count}
+          hint={`of ${data.workspace_projects_total} in workspace`}
+          icon={CalendarClock}
+          tone="bg-cyan-50 text-cyan-600"
+        />
       </div>
 
-      {/* Metric cards */}
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Card>
+          <CardTitle>My tasks by status</CardTitle>
+          <CardDescription>Where your {data.my_tasks_total} tasks stand.</CardDescription>
+          <div className="mt-4 h-[200px]">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={data.my_task_status_distribution}>
+                <XAxis dataKey="label" tick={{ fontSize: 11 }} />
+                <YAxis allowDecimals={false} />
+                <Tooltip />
+                <Bar dataKey="value">
+                  {data.my_task_status_distribution.map((entry) => (
+                    <Cell key={entry.label} fill={STATUS_COLORS[entry.label] ?? "#94a3b8"} />
+                  ))}
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </Card>
+        <Card>
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <CardTitle>Recent notices</CardTitle>
+              <CardDescription>Latest letters and notices for you.</CardDescription>
+            </div>
+            <Link to="/inbox">
+              <Button variant="outline" size="sm" icon={<Inbox className="size-3.5" aria-hidden />}>
+                Inbox
+              </Button>
+            </Link>
+          </div>
+          {data.recent_notices.length === 0 ? (
+            <p className="py-6 text-center text-sm text-slate-400">No notices yet.</p>
+          ) : (
+            <ul className="mt-3 space-y-2">
+              {data.recent_notices.map((notice) => (
+                <li
+                  key={notice.id}
+                  className="flex items-center justify-between gap-2 rounded-lg border border-slate-100 px-3 py-2 text-sm"
+                >
+                  <span className="flex min-w-0 items-center gap-2">
+                    {!notice.read_at && (
+                      <span className="size-2 shrink-0 rounded-full bg-brand-500" aria-hidden />
+                    )}
+                    <span className={`truncate ${notice.read_at ? "text-slate-600" : "font-semibold text-slate-900"}`}>
+                      {notice.title}
+                    </span>
+                  </span>
+                  <span className="shrink-0 text-xs text-slate-400">
+                    {relativeTime(notice.created_at)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+      </div>
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Card>
+          <CardTitle>Due soon</CardTitle>
+          <CardDescription>Your tasks due in the next 7 days.</CardDescription>
+          <div className="mt-3">
+            <TaskList items={data.due_soon_tasks} />
+          </div>
+        </Card>
+        <Card>
+          <CardTitle>Overdue</CardTitle>
+          <CardDescription>Your tasks past due.</CardDescription>
+          <div className="mt-3">
+            <TaskList items={data.overdue_tasks} />
+          </div>
+        </Card>
+      </div>
+
+      <Card>
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <CardTitle>Recent notes</CardTitle>
+            <CardDescription>Notes you and your team left on tasks and projects.</CardDescription>
+          </div>
+          <NotebookPen className="size-4 text-slate-300" aria-hidden />
+        </div>
+        {data.recent_notes.length === 0 ? (
+          <p className="py-6 text-center text-sm text-slate-400">No notes yet.</p>
+        ) : (
+          <ul className="mt-3 space-y-2">
+            {data.recent_notes.map((note) => (
+              <li key={note.id} className="rounded-lg border border-slate-100 px-3 py-2">
+                <div className="flex items-center justify-between gap-2 text-xs text-slate-400">
+                  <span className="font-medium text-slate-600">{note.author_name ?? "Unknown"}</span>
+                  <span>{relativeTime(note.created_at)}</span>
+                </div>
+                <p className="mt-1 line-clamp-2 text-sm text-slate-700">{note.body}</p>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
+
+      <div className="flex flex-wrap gap-3">
+        <Link to="/tasks">
+          <Button icon={<ListTodo className="size-4" aria-hidden />}>Open tasks</Button>
+        </Link>
+        <Link to="/inbox">
+          <Button variant="outline" icon={<Inbox className="size-4" aria-hidden />}>
+            Open inbox
+          </Button>
+        </Link>
+        <Link to="/projects">
+          <Button variant="outline" icon={<CalendarClock className="size-4" aria-hidden />}>
+            Open projects
+          </Button>
+        </Link>
+      </div>
+    </div>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* Workspace (org) tab                                                         */
+/* -------------------------------------------------------------------------- */
+
+function WorkspaceTab({ data }: { data: DashboardSummary }) {
+  return (
+    <div className="space-y-5">
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard
           label="Projects"
@@ -268,7 +420,6 @@ export function DashboardPage() {
         />
       </div>
 
-      {/* Charts */}
       <div className="grid gap-4 lg:grid-cols-2">
         <Card>
           <CardTitle>Projects by status</CardTitle>
@@ -308,7 +459,6 @@ export function DashboardPage() {
         </Card>
       </div>
 
-      {/* Task lists */}
       <div className="grid gap-4 lg:grid-cols-2">
         <Card>
           <CardTitle>Due soon</CardTitle>
@@ -326,7 +476,6 @@ export function DashboardPage() {
         </Card>
       </div>
 
-      {/* Recent activity */}
       <Card>
         <CardTitle>Recent activity</CardTitle>
         <CardDescription>Latest audit events in this workspace.</CardDescription>
@@ -344,6 +493,127 @@ export function DashboardPage() {
         )}
       </Card>
     </div>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+
+export function DashboardPage() {
+  usePageTitle("Dashboard — BizFlow");
+  const { data: me } = useMe();
+  const orgId = useActiveOrganizationId();
+  const [tab, setTab] = useState<"mine" | "workspace">("mine");
+  const { data, isLoading, isError, error } = useQuery({
+    queryKey: ["dashboard", orgId ?? ""],
+    queryFn: async () => {
+      const { data } = await api.get<DashboardSummary>("/dashboard", { silentError: true });
+      return data;
+    },
+    enabled: Boolean(orgId),
+  });
+
+  const role = me?.user.platform_role;
+  const noWorkspace = (
+    <AppShell title="Dashboard">
+      <NoWorkspaceState
+        isSuperadmin={role === "superadmin"}
+        canCreate={role === "superadmin" || role === "admin"}
+      />
+    </AppShell>
+  );
+
+  if (!orgId) {
+    return me ? (
+      noWorkspace
+    ) : (
+      <AppShell title="Dashboard">
+        <PageLoading />
+      </AppShell>
+    );
+  }
+
+  const code = error instanceof ApiError ? error.code : null;
+  if (code && ORG_ERROR_CODES.has(code)) return noWorkspace;
+
+  if (isLoading) {
+    return (
+      <AppShell title="Dashboard">
+        <PageLoading />
+      </AppShell>
+    );
+  }
+  if (isError || !data) {
+    return (
+      <AppShell title="Dashboard">
+        <Alert variant="error">Couldn't load the workspace dashboard. Refresh and try again.</Alert>
+      </AppShell>
+    );
+  }
+
+  return (
+    <AppShell title="Dashboard">
+      <div className="space-y-5">
+        <section className="relative overflow-hidden rounded-2xl bg-ink-950 px-6 py-6 text-white sm:px-8">
+          <div className="dark-grid absolute inset-0" aria-hidden />
+          <div className="relative flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <Badge variant="brand" className="border-white/10 bg-white/10 text-brand-200 ring-white/20">
+                {data.organization_name}
+              </Badge>
+              <h2 className="mt-2 text-2xl font-bold tracking-tight sm:text-3xl">
+                {tab === "mine" ? "Your work, at a glance" : "Workspace overview"}
+              </h2>
+              <p className="mt-1 max-w-xl text-sm text-slate-300">
+                {tab === "mine"
+                  ? "Your tasks, notices and recent notes in this workspace."
+                  : "Workspace metrics, task health and recent activity."}
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Link to="/tasks">
+                <Button icon={<ListTodo className="size-4" aria-hidden />}>Open tasks</Button>
+              </Link>
+              <Link to="/inbox">
+                <Button
+                  variant="outline"
+                  className="border-white/15 bg-white/5 text-white hover:border-white/30 hover:bg-white/10"
+                  icon={<Inbox className="size-4 text-brand-300" aria-hidden />}
+                >
+                  Inbox
+                </Button>
+              </Link>
+            </div>
+          </div>
+        </section>
+
+        <div className="flex justify-end">
+          <div className="flex gap-1 rounded-xl border border-slate-200 bg-white p-1 card-shadow">
+            {(
+              [
+                { id: "mine", label: "My work" },
+                { id: "workspace", label: "Workspace" },
+              ] as const
+            ).map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setTab(item.id)}
+                aria-current={tab === item.id ? "page" : undefined}
+                className={`rounded-lg px-4 py-2 text-sm font-semibold transition-colors ${
+                  tab === item.id
+                    ? "bg-ink-900 text-white shadow-md"
+                    : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {tab === "mine" ? <MyWorkTab /> : <WorkspaceTab data={data} />}
+      </div>
+    </AppShell>
   );
 }
 

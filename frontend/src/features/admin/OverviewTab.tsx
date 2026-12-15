@@ -7,6 +7,7 @@ import {
   Download,
   KeyRound,
   Minus,
+  RotateCw,
   Server,
   ShieldCheck,
   Sparkles,
@@ -16,6 +17,7 @@ import {
   Users,
 } from "lucide-react";
 import { useState, type ReactNode } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   Area,
   AreaChart,
@@ -33,6 +35,7 @@ import {
 import { PageLoading } from "@/components/layout/AppShell";
 import { Alert } from "@/components/ui/Alert";
 import { Badge } from "@/components/ui/Badge";
+import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { ExportMenu } from "@/features/admin/ExportMenu";
 import { useAdminAnalytics } from "@/features/admin/hooks";
@@ -349,7 +352,13 @@ function ActivityFeed({ items }: { items: ActivityRow[] }) {
 
 export function OverviewTab() {
   const [days, setDays] = useState<Period>(30);
+  const queryClient = useQueryClient();
   const analytics = useAdminAnalytics(days);
+
+  const refreshPlatform = () => {
+    void queryClient.invalidateQueries({ queryKey: ["admin"] });
+    void analytics.refetch();
+  };
 
   if (analytics.isLoading) return <PageLoading />;
   if (analytics.isError) {
@@ -392,6 +401,15 @@ export function OverviewTab() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={refreshPlatform}
+            loading={analytics.isFetching}
+            icon={<RotateCw className="size-3.5" aria-hidden />}
+          >
+            Refresh data
+          </Button>
           <div
             role="group"
             aria-label="Reporting period"
@@ -651,7 +669,7 @@ export function OverviewTab() {
             </div>
             <Activity className="size-4 text-slate-400" aria-hidden />
           </div>
-          <div className="max-h-[420px] overflow-y-auto pr-1">
+          <div className="nice-scroll max-h-[420px] overflow-y-auto pr-1">
             <ActivityFeed items={data.recent_activity} />
           </div>
         </Card>

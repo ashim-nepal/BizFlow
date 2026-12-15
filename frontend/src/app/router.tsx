@@ -12,6 +12,11 @@ import { RegisterPage } from "@/features/auth/RegisterPage";
 import { ResetPasswordPage } from "@/features/auth/ResetPasswordPage";
 import { WorkspaceHome } from "@/features/workspace/WorkspaceHome";
 import { DashboardPage } from "@/features/workspace/DashboardPage";
+import { InboxPage } from "@/features/workspace/InboxPage";
+import { InvoicesPage } from "@/features/workspace/InvoicesPage";
+import { ProjectsPage } from "@/features/workspace/ProjectsPage";
+import { TasksPage } from "@/features/workspace/TasksPage";
+import { WorkspaceProvider } from "@/features/workspace/WorkspaceContext";
 import { ApiError } from "@/lib/errors";
 
 const queryClient = new QueryClient({
@@ -35,7 +40,8 @@ export function AppRouter() {
       <ToastProvider>
         <ErrorBoundary>
           <BrowserRouter>
-            <Routes>
+            <WorkspaceProvider>
+              <Routes>
               {/* Public auth pages */}
               <Route
                 path="/login"
@@ -60,6 +66,10 @@ export function AppRouter() {
               <Route element={<RequireAuth />}>
                 <Route path="/" element={<WorkspaceHome />} />
                 <Route path="/dashboard" element={<DashboardPage />} />
+                <Route path="/tasks" element={<TasksPage />} />
+                <Route path="/invoices" element={<InvoicesPage />} />
+                <Route path="/inbox" element={<InboxPage />} />
+                <Route path="/projects" element={<ProjectsPage />} />
               </Route>
 
               {/* Admin portal (platform admins + superadmins; sensitive actions superadmin-only) */}
@@ -70,7 +80,8 @@ export function AppRouter() {
               {/* Explicit error pages */}
               <Route path="/forbidden" element={<ForbiddenPage />} />
               <Route path="*" element={<NotFoundPage />} />
-            </Routes>
+              </Routes>
+            </WorkspaceProvider>
           </BrowserRouter>
         </ErrorBoundary>
       </ToastProvider>
