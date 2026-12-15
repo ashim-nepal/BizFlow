@@ -320,3 +320,189 @@ export function useChangeSuperadminPassword() {
     },
   });
 }
+export function useAdminCustomers(orgId?: string) {
+  return useQuery({
+    queryKey: ["admin", "customers", orgId ?? ""],
+    queryFn: async () => {
+      const { data } = await api.get<import("@/lib/types").AdminCustomer[]>("/admin/customers", {
+        params: orgId ? { organization_id: orgId } : undefined,
+      });
+      return data;
+    },
+  });
+}
+
+export function useCreateAdminCustomer() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: { organization_id: string; name: string; email?: string; company?: string }) => {
+      const { data } = await api.post("/admin/customers", input);
+      return data;
+    },
+    onSuccess: () => invalidateAdmin(qc),
+  });
+}
+
+export function useAdminProjects(orgId?: string) {
+  return useQuery({
+    queryKey: ["admin", "projects", orgId ?? ""],
+    queryFn: async () => {
+      const { data } = await api.get<import("@/lib/types").AdminProject[]>("/admin/projects", {
+        params: orgId ? { organization_id: orgId } : undefined,
+      });
+      return data;
+    },
+  });
+}
+
+export function useCreateAdminProject() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: Record<string, unknown>) => {
+      const { data } = await api.post("/admin/projects", input);
+      return data;
+    },
+    onSuccess: () => invalidateAdmin(qc),
+  });
+}
+
+export function useUpdateAdminProject() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: { id: string; values: Record<string, unknown> }) => {
+      const { data } = await api.patch(`/admin/projects/${input.id}`, input.values);
+      return data;
+    },
+    onSuccess: () => invalidateAdmin(qc),
+  });
+}
+
+export function useAssignProjectMember() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: { projectId: string; user_id: string; role?: string }) => {
+      const { data } = await api.post(`/admin/projects/${input.projectId}/members`, {
+        user_id: input.user_id,
+        role: input.role ?? "member",
+      });
+      return data;
+    },
+    onSuccess: () => invalidateAdmin(qc),
+  });
+}
+
+export function useProjectMembers(projectId: string | null) {
+  return useQuery({
+    queryKey: ["admin", "project-members", projectId ?? ""],
+    queryFn: async () => {
+      const { data } = await api.get<import("@/lib/types").AdminProjectMember[]>(
+        `/admin/projects/${projectId}/members`,
+      );
+      return data;
+    },
+    enabled: Boolean(projectId),
+  });
+}
+
+export function useDeleteAdminProject() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: string) => {
+      const { data } = await api.delete(`/admin/projects/${id}`);
+      return data;
+    },
+    onSuccess: () => invalidateAdmin(qc),
+  });
+}
+
+export function useAdminOrgMembers(orgId: string | null) {
+  return useQuery({
+    queryKey: ["admin", "org-members", orgId ?? ""],
+    queryFn: async () => {
+      const { data } = await api.get<import("@/lib/types").AdminOrgMember[]>(
+        `/admin/organizations/${orgId}/members`,
+      );
+      return data;
+    },
+    enabled: Boolean(orgId),
+  });
+}
+
+export function useAddAdminOrgMember() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: { orgId: string; user_id: string; role: string }) => {
+      const { data } = await api.post(`/admin/organizations/${input.orgId}/members`, { user_id: input.user_id, role: input.role });
+      return data;
+    },
+    onSuccess: () => invalidateAdmin(qc),
+  });
+}
+
+export function useRemoveAdminOrgMember() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: { orgId: string; userId: string }) => {
+      const { data } = await api.delete(`/admin/organizations/${input.orgId}/members/${input.userId}`);
+      return data;
+    },
+    onSuccess: () => invalidateAdmin(qc),
+  });
+}
+
+export function useAdminTasks(orgId?: string) {
+  return useQuery({
+    queryKey: ["admin", "tasks", orgId ?? ""],
+    queryFn: async () => {
+      const { data } = await api.get<import("@/lib/types").AdminTask[]>("/admin/tasks", {
+        params: orgId ? { organization_id: orgId } : undefined,
+      });
+      return data;
+    },
+  });
+}
+
+export function useCreateAdminTask() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: Record<string, unknown>) => {
+      const { data } = await api.post("/admin/tasks", input);
+      return data;
+    },
+    onSuccess: () => invalidateAdmin(qc),
+  });
+}
+
+export function useUpdateAdminTask() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: { id: string; values: Record<string, unknown> }) => {
+      const { data } = await api.patch(`/admin/tasks/${input.id}`, input.values);
+      return data;
+    },
+    onSuccess: () => invalidateAdmin(qc),
+  });
+}
+
+export function useAdminNotices(orgId?: string) {
+  return useQuery({
+    queryKey: ["admin", "notices", orgId ?? ""],
+    queryFn: async () => {
+      const { data } = await api.get<import("@/lib/types").AdminNotice[]>("/admin/notices", {
+        params: orgId ? { organization_id: orgId } : undefined,
+      });
+      return data;
+    },
+  });
+}
+
+export function useCreateAdminNotice() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: Record<string, unknown>) => {
+      const { data } = await api.post("/admin/notices", input);
+      return data;
+    },
+    onSuccess: () => invalidateAdmin(qc),
+  });
+}

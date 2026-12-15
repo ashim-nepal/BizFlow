@@ -1,7 +1,9 @@
 import {
   Activity,
+  BriefcaseBusiness,
   Building2,
   KeyRound,
+  Megaphone,
   RefreshCw,
   ScrollText,
   ShieldCheck,
@@ -33,6 +35,8 @@ import {
   useResetAdminPassword,
   useUpdateAdmin,
 } from "@/features/admin/hooks";
+import { ManagementTab } from "@/features/admin/ManagementTab";
+import { NoticesTab } from "@/features/admin/NoticesTab";
 import { OverviewTab } from "@/features/admin/OverviewTab";
 import { OrgOverviewTab } from "@/features/admin/OrgOverviewTab";
 import { OrganizationsTab } from "@/features/admin/OrganizationsTab";
@@ -45,7 +49,7 @@ import { logError } from "@/lib/logger";
 import type { AdminInfo, TempPasswordResult } from "@/lib/types";
 import { usePageTitle } from "@/lib/usePageTitle";
 
-type TabId = "overview" | "users" | "admins" | "organizations" | "activity" | "demo" | "security";
+type TabId = "overview" | "users" | "admins" | "organizations" | "management" | "notices" | "activity" | "demo" | "security";
 
 interface TabDef {
   id: TabId;
@@ -60,6 +64,8 @@ const TABS: TabDef[] = [
   { id: "users", label: "Users", icon: Users },
   { id: "admins", label: "Administrators", icon: ShieldCheck, superadminOnly: true },
   { id: "organizations", label: "Workspaces", icon: Building2 },
+  { id: "management", label: "Projects & tasks", icon: BriefcaseBusiness },
+  { id: "notices", label: "Notices & letters", icon: Megaphone },
   { id: "activity", label: "Activity logs", icon: ScrollText },
   { id: "demo", label: "Demo & signup", icon: Sparkles, superadminOnly: true },
   { id: "security", label: "Security", icon: KeyRound },
@@ -393,6 +399,8 @@ export function AdminConsolePage() {
         {tab === "users" && <UsersTab />}
         {tab === "admins" && isSuperadmin && <AdministratorsTab />}
         {tab === "organizations" && <OrganizationsTab />}
+        {tab === "management" && <ManagementTab />}
+        {tab === "notices" && <NoticesTab />}
         {tab === "activity" && <ActivityTab />}
         {tab === "demo" && isSuperadmin && <DemoTab />}
         {tab === "security" &&

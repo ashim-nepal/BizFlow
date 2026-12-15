@@ -10,9 +10,12 @@ import { Dialog } from "@/components/ui/Dialog";
 import { Input } from "@/components/ui/Input";
 import { useToast } from "@/components/ui/toast-context";
 import {
+  useAddAdminOrgMember,
   useAdminOrganization,
   useAdminOrganizations,
+  useAdminUsers,
   useDeleteOrganization,
+  useRemoveAdminOrgMember,
 } from "@/features/admin/hooks";
 import { ExportMenu } from "@/features/admin/ExportMenu";
 import { useMe } from "@/features/auth/hooks";
@@ -52,8 +55,37 @@ function OrgDetailDialog({
   orgId: string | null;
   onClose: () => void;
 }) {
+  const toast = useToast();
   const detail = useAdminOrganization(orgId);
   const org = detail.data;
+  const users = useAdminUsers({ page: 1, page_size: 100, is_active: true });
+  const addMember = useAddAdminOrgMember();
+  const removeMember = useRemoveAdminOrgMember();
+  const [userId, setUserId] = useState("");
+
+  const memberIds = new Set((org?.members ?? []).filter((m) => m.status === "active").map((m) => m.user_id));
+  const availableUsers = (users.data?.items ?? []).filter((u) => !memberIds.has(u.id));
+
+  const onAdd = async () => {
+    if (!orgId || !userId) return;
+    try {
+      await addMember.mutateAsync({ orgId, user_id: userId, role: "member" });
+      setUserId("");
+      toast.success("User assigned to workspace.");
+    } catch (error) {
+      toast.error(errorMessage(error));
+    }
+  };
+
+  const onRemove = async (memberUserId: string, name: string) => {
+    if (!orgId) return;
+    try {
+      await removeMember.mutateAsync({ orgId, userId: memberUserId });
+      toast.success(`${name} removed from workspace.`);
+    } catch (error) {
+      toast.error(errorMessage(error));
+    }
+  };
 
   return (
     <Dialog
@@ -69,7 +101,7 @@ function OrgDetailDialog({
       }
     >
       {detail.isLoading ? (
-        <p className="py-8 text-center text-sm text-slate-400">Loading workspace…</p>
+        <p className="py-8 text-center text-sm text-slate-400">Loading workspace.</p>
       ) : detail.isError || !org ? (
         <Alert variant="error">Couldn't load this workspace. Refresh and try again.</Alert>
       ) : (
@@ -78,7 +110,7 @@ function OrgDetailDialog({
             <div>
               <dt className="text-xs font-semibold tracking-wide text-slate-400 uppercase">Created by</dt>
               <dd className="mt-0.5 font-medium text-slate-800">
-                {org.created_by_name ?? org.created_by_email ?? "—"}
+                {org.created_by_name ?? org.created_by_email ?? "-"}
               </dd>
               {org.created_by_email && org.created_by_name && (
                 <dd className="text-xs text-slate-500">{org.created_by_email}</dd>
@@ -90,7 +122,7 @@ function OrgDetailDialog({
             </div>
             <div>
               <dt className="text-xs font-semibold tracking-wide text-slate-400 uppercase">Owner</dt>
-              <dd className="mt-0.5 font-medium text-slate-800">{org.owner_email ?? "—"}</dd>
+              <dd className="mt-0.5 font-medium text-slate-800">{org.owner_email ?? "-"}</dd>
             </div>
             <div>
               <dt className="text-xs font-semibold tracking-wide text-slate-400 uppercase">Members</dt>
@@ -101,19 +133,37 @@ function OrgDetailDialog({
               <dd className="mt-0.5 font-medium text-slate-800">{org.project_count}</dd>
             </div>
             <div>
-              <dt className="text-xs font-semibold tracking-wide text-slate-400 uppercase">Customers · Invoices · Tasks</dt>
+              <dt className="text-xs font-semibold tracking-wide text-slate-400 uppercase">Customers / Invoices / Tasks</dt>
               <dd className="mt-0.5 font-medium text-slate-800">
-                {org.customer_count} · {org.invoice_count} · {org.task_count}
+                {org.customer_count} / {org.invoice_count} / {org.task_count}
               </dd>
             </div>
           </dl>
 
+          <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4">
+            <p className="text-sm font-semibold text-slate-800">Assign user to this workspace</p>
+            <p className="mt-0.5 text-xs text-slate-500">Add an existing active user as a workspace member.</p>
+            <div className="mt-3 grid gap-3 sm:grid-cols-[1fr_auto]">
+              <label className="block">
+                <span className="mb-1.5 block text-sm font-medium text-slate-700">User</span>
+                <select value={userId} onChange={(e) => setUserId(e.target.value)} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100">
+                  <option value="">Select user</option>
+                  {availableUsers.map((u) => <option key={u.id} value={u.id}>{u.full_name} ({u.email})</option>)}
+                </select>
+              </label>
+              <div className="self-end">
+                <Button onClick={onAdd} loading={addMember.isPending} disabled={!userId}>Assign as member</Button>
+              </div>
+            </div>
+            {availableUsers.length === 0 && <p className="mt-2 text-xs text-slate-500">All active users are already in this workspace.</p>}
+          </div>
+
           <div>
-            <p className="mb-2 text-sm font-semibold text-slate-800">Members</p>
+            <p className="mb-2 text-sm font-semibold text-slate-800">Members ({org.members.length})</p>
             {org.members.length === 0 ? (
               <p className="text-sm text-slate-400">No members yet.</p>
             ) : (
-              <div className="max-h-56 overflow-y-auto rounded-lg border border-slate-100">
+              <div className="max-h-64 overflow-y-auto rounded-lg border border-slate-100">
                 <table className="w-full text-left text-sm">
                   <thead>
                     <tr className="border-b border-slate-100 bg-slate-50/80 text-xs font-semibold tracking-wide text-slate-500 uppercase">
@@ -121,6 +171,7 @@ function OrgDetailDialog({
                       <th className="px-4 py-2">Role</th>
                       <th className="px-4 py-2">Status</th>
                       <th className="px-4 py-2">Joined</th>
+                      <th className="px-4 py-2 text-right">Action</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -143,6 +194,11 @@ function OrgDetailDialog({
                         <td className="px-4 py-2 text-xs text-slate-500">
                           {formatDate(member.created_at)}
                         </td>
+                        <td className="px-4 py-2 text-right">
+                          {member.status === "active" && (
+                            <Button size="sm" variant="ghost" loading={removeMember.isPending} onClick={() => onRemove(member.user_id, member.full_name)}>Remove</Button>
+                          )}
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -162,7 +218,7 @@ function OrgDetailDialog({
                     <span className="min-w-0 truncate text-slate-700">
                       {entry.action.replace(/_/g, " ")}
                       {entry.actor_email && (
-                        <span className="text-slate-400"> · {entry.actor_email}</span>
+                        <span className="text-slate-400"> - {entry.actor_email}</span>
                       )}
                     </span>
                     <span className="shrink-0 text-slate-400">{relativeTime(entry.created_at)}</span>
