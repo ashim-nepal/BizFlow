@@ -45,8 +45,16 @@ from app.schemas.admin_management import (
     AdminTaskUpdateIn,
 )
 from app.schemas.admin import AdminOrgMemberOut
+from app.schemas.workflow import ProjectStatusLogOut, TaskStatusLogOut
 from app.services.audit import write_audit
 from app.services.notifications import notify_task_status_change
+from app.services.status_log import (
+    ARCHIVED,
+    log_project_status,
+    log_task_status,
+    project_logs_out,
+    task_logs_out,
+)
 
 router = APIRouter(prefix="/admin", tags=["admin-management"], dependencies=[Depends(require_platform_admin)])
 
@@ -269,6 +277,7 @@ def create_project(
     except IntegrityError:
         db.rollback()
         raise ConflictError("PROJECT_NAME_EXISTS", "A project with this name already exists in this workspace.")
+    log_project_status(db, project, None, project.status, actor.id, note="Project created")
     write_audit(db, action="ADMIN_PROJECT_CREATED", actor_user_id=actor.id, organization_id=project.organization_id, target_type="project", target_id=project.id, metadata={"name": project.name})
     db.commit()
     db.refresh(project)
@@ -287,6 +296,7 @@ def update_project(
         raise NotFoundError("PROJECT_NOT_FOUND", "That project was not found.")
     _require_org_scope(db, actor, project.organization_id)
     data = payload.model_dump(exclude_unset=True)
+    old_status = project.status
     if "customer_id" in data and data["customer_id"] is not None:
         customer = db.get(Customer, data["customer_id"])
         if customer is None or customer.organization_id != project.organization_id:
@@ -306,10 +316,18 @@ def update_project(
     is_active = data.pop("is_active", None)
     for key, value in data.items():
         setattr(project, key, value.strip() if isinstance(value, str) else value)
-    if is_active is True:
+    if is_active is True and project.archived_at is not None:
+        project.archived_at = None
+        log_project_status(db, project, ARCHIVED, project.status, actor.id, note="Project restored")
+    elif is_active is False and project.archived_at is None:
+        project.archived_at = utcnow()
+        log_project_status(db, project, project.status, ARCHIVED, actor.id, note="Project archived")
+    elif is_active is True:
         project.archived_at = None
     elif is_active is False:
         project.archived_at = utcnow()
+    if project.status != old_status:
+        log_project_status(db, project, old_status, project.status, actor.id)
     write_audit(db, action="ADMIN_PROJECT_UPDATED", actor_user_id=actor.id, organization_id=project.organization_id, target_type="project", target_id=project.id, metadata={"fields": list(data.keys())})
     try:
         db.commit()
@@ -360,6 +378,20 @@ def list_project_members(
         .order_by(ProjectMember.created_at.asc())
     ).all()
     return [AdminProjectMemberOut(user_id=u.id, email=u.email, full_name=u.full_name, role=m.role) for m, u in rows]
+
+
+@router.get("/projects/{project_id}/status-log", response_model=list[ProjectStatusLogOut])
+def get_project_status_log(
+    project_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_platform_admin),
+):
+    """Project status history for the admin portal (T-368)."""
+    project = db.get(Project, project_id)
+    if project is None:
+        raise NotFoundError("PROJECT_NOT_FOUND", "That project was not found.")
+    _require_org_scope(db, actor, project.organization_id)
+    return project_logs_out(db, project.id)
 
 
 @router.post("/projects/{project_id}/members", response_model=AdminProjectMemberOut, status_code=status.HTTP_201_CREATED)
@@ -449,6 +481,7 @@ def create_task(
     )
     db.add(task)
     db.flush()
+    log_task_status(db, task, None, task.status, actor.id, note="Task created")
     write_audit(db, action="ADMIN_TASK_CREATED", actor_user_id=actor.id, organization_id=task.organization_id, target_type="task", target_id=task.id, metadata={"title": task.title, "assignee_id": str(task.assignee_id) if task.assignee_id else None})
     db.commit()
     db.refresh(task)
@@ -483,11 +516,27 @@ def update_task(
         task.completed_at = utcnow()
     if task.status != "done":
         task.completed_at = None
+    if task.status != old_status:
+        log_task_status(db, task, old_status, task.status, actor.id)
     write_audit(db, action="ADMIN_TASK_UPDATED", actor_user_id=actor.id, organization_id=task.organization_id, target_type="task", target_id=task.id, metadata={"fields": list(data.keys()) + (["assignee_id"] if clear_assignee else [])})
     notify_task_status_change(db, task=task, actor=actor, old_status=old_status, new_status=task.status)
     db.commit()
     db.refresh(task)
     return _task_out(db, task)
+
+
+@router.get("/tasks/{task_id}/status-log", response_model=list[TaskStatusLogOut])
+def get_task_status_log(
+    task_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_platform_admin),
+):
+    """Task status history for the admin portal (T-368)."""
+    task = db.get(Task, task_id)
+    if task is None:
+        raise NotFoundError("TASK_NOT_FOUND", "That task was not found.")
+    _require_org_scope(db, actor, task.organization_id)
+    return task_logs_out(db, task.id)
 
 
 # --------------------------------------------------------------------------

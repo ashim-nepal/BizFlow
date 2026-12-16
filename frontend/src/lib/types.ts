@@ -856,3 +856,27 @@ export interface AccountDeleteResult {
   ok: boolean;
   mode: "demo_purged" | "account_anonymized";
 }
+
+/** One append-only status transition from a project's history trail (T-368). */
+export interface ProjectStatusLogEntry {
+  id: string;
+  from_status: string | null;
+  to_status: string;
+  actor_user_id: string | null;
+  actor_email: string | null;
+  actor_name: string | null;
+  note: string | null;
+  created_at: string;
+}
+
+/** One append-only status transition from a task's history trail (T-368). */
+export interface TaskStatusLogEntry {
+  id: string;
+  from_status: string | null;
+  to_status: string;
+  actor_user_id: string | null;
+  actor_email: string | null;
+  actor_name: string | null;
+  note: string | null;
+  created_at: string;
+}

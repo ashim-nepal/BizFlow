@@ -12,9 +12,11 @@ import type {
   MembershipRole,
   MyDashboardSummary,
   ProjectMember,
+  ProjectStatusLogEntry,
   TaskDetail,
   TaskNote,
   TaskQuery,
+  TaskStatusLogEntry,
   UserProject,
   UserTask,
 } from "@/lib/types";
@@ -39,6 +41,10 @@ export const workflowKeys = {
     ["workflow", "project-notes", orgId ?? "", id] as const,
   taskNotes: (orgId: string | null, id: string) =>
     ["workflow", "task-notes", orgId ?? "", id] as const,
+  projectStatusLog: (orgId: string | null, id: string) =>
+    ["workflow", "project-status-log", orgId ?? "", id] as const,
+  taskStatusLog: (orgId: string | null, id: string) =>
+    ["workflow", "task-status-log", orgId ?? "", id] as const,
   dashboard: (orgId: string | null) => ["workflow", "dashboard", orgId ?? ""] as const,
 };
 
@@ -358,4 +364,32 @@ export function useCanManageWorkspace(): boolean {
   const role = useCurrentWorkspaceRole();
   if (data?.user.platform_role === "superadmin") return true;
   return role === "owner" || role === "admin";
+}
+
+/** Project status history - every member can follow who changed what (T-368). */
+export function useProjectStatusLog(projectId: string | null) {
+  const orgId = useActiveOrganizationId();
+  return useQuery({
+    queryKey: workflowKeys.projectStatusLog(orgId, projectId ?? ""),
+    queryFn: async () => {
+      const { data } = await api.get<ProjectStatusLogEntry[]>(
+        `/projects/${projectId}/status-log`,
+      );
+      return data;
+    },
+    enabled: Boolean(orgId && projectId),
+  });
+}
+
+/** Task status history - every member can follow who changed what (T-368). */
+export function useTaskStatusLog(taskId: string | null) {
+  const orgId = useActiveOrganizationId();
+  return useQuery({
+    queryKey: workflowKeys.taskStatusLog(orgId, taskId ?? ""),
+    queryFn: async () => {
+      const { data } = await api.get<TaskStatusLogEntry[]>(`/tasks/${taskId}/status-log`);
+      return data;
+    },
+    enabled: Boolean(orgId && taskId),
+  });
 }
