@@ -13,7 +13,12 @@ class _Base(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
-class DemoCreateIn(_Base):
+class _In(BaseModel):
+    # Input models reject unknown keys (mass-assignment guard, T-260).
+    model_config = ConfigDict(extra="forbid")
+
+
+class DemoCreateIn(_In):
     type: Literal["demo_admin", "demo_user"]
 
 

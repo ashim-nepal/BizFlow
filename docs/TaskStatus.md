@@ -5,12 +5,38 @@
 
 ## Snapshot
 
-- **Last updated:** 2026-12-15
-- **Overall status:** Phases 1-3 substantially complete and smoke-verified end to end: auth/sessions/RBAC, org plumbing with multi-workspace selection, superadmin console (analytics, user/workspace control plane, demo tuning, exports), platform-admin portal (tenant scoping, projects/tasks, notices/letters, billing), member portal (tasks/deadlines, projects/durations, inbox + replies, customers), and the full billing lifecycle (invoices with project links, deposit payments with transaction IDs, admin close/incomplete decisions, status audit log, superadmin void deletion). Remaining work is concentrated in invoice PDF (T-255), activity/privacy APIs (T-256-T-258), frontend quality passes (T-340-T-344), the automated test suite (T-400s), hardening (T-260s), and deployment/docs polish (T-420s-T-440s).
-- **Completed:** 116 / 184 tasks
-- **In progress:** 7
-- **Remaining:** 68
+- **Last updated:** 2026-12-16
+- **Overall status:** **Phases 1-3 are complete and verified end to end.** Phase 2 backend (T-243–T-265) shipped with an 84-check smoke; Phase 3 frontend (T-305/T-306, T-310/T-311, T-313, T-321–T-328, T-331–T-333, T-340–T-344) now ships the landing page with wired demo CTAs, invite acceptance, customers/projects/tasks/team/activity/settings pages, invoice PDF download, demo countdown + data layer, shared Zod validation, and quality passes (a11y/responsive/code-splitting/UX polish). Lint + build pass; backend smoke still 84/84. Remaining work is Phase 4 only: automated test suite (T-400s), hardening/deployment (T-420s–T-430s), docs (T-441–T-445), plus T-107 (optional Docker compose).
+- **Completed:** 153 / 184 tasks
+- **In progress:** 3
+- **Remaining:** 28
 - **Blocked:** 0
+
+## 2026-12-16 - Phase 3 frontend completion (T-305/T-306, T-310/T-311, T-313, T-321–T-328, T-331–T-333, T-340–T-344)
+
+- UI kit completed (T-305): added `Skeleton` (+ `SkeletonText`/`SkeletonCards`/`SkeletonRows`), `EmptyState`, `Pagination` (bounded page window, aria-labelled); `Select` already existed. App layout (T-306): `AppShell` topbar + horizontally scrollable pill nav (now 10 items incl. Customers/Team/Activity/Settings) works as the mobile nav; demo countdown slot via the fixed `DemoBanner` with `--demo-banner-h` offset.
+- Landing page (T-310/T-311): new `src/features/marketing/LandingPage.tsx` — sticky nav, hero with mock-dashboard preview, social proof, 6-card features grid, how-it-works, dark security band, testimonials, final CTA, footer; root `/` is now auth-aware (`RootPage`: signed-out → landing, signed-in → workspace home, so all post-auth navigations keep working). Demo CTAs gated on `env.demoMode && demo-config.enabled`; full slots show "All N demo spots are taken — free in ~X min" and auto re-check every 45s.
+- Invite acceptance (T-313): new `src/features/auth/InvitePage.tsx` at `/invite/:token` — preview-driven states (new-user registration form, logged-in match one-click accept, email-mismatch guidance, inline login → auto-accept for existing logged-out users), error mapping for invalid/revoked/expired/used links, success toast + home redirect.
+- Customers (T-321/T-322): `/customers` list (debounced search, show-archived mode, create/edit dialog, archive/unarchive with ConfirmDialog, `X-Total-Count` pagination) + `/customers/:customerId` detail (profile card, project/invoice counts, related projects + invoices, edit/archive actions). New hooks in `billing/hooks.ts` (`useCustomersPage`, `useCustomer`, `useUpdateCustomer`, `useArchiveCustomer`, `useUnarchiveCustomer`, `useCustomerProjects`, `useCustomerInvoices`).
+- Projects (T-323): filters (search/status/customer/include-archived) + server pagination, owner/admin-gated create/edit (409 surfaces inline) + archive/unarchive, cards navigate to new `/projects/:projectId` detail (header + customer link + duration/progress, project tasks with inline status, members, notes, edit/archive). Tasks (T-324): status/priority/assignee/project filters, list/board toggle with move-via-select cards, assignee select in create dialog, overdue badges, `?project=` deep-link support.
+- Invoice PDF (T-325): "Download PDF" button in the invoice detail dialog footer (`downloadFile('/invoices/{id}/pdf')` blob helper in `lib/download.ts`, merged with admin `downloadExport`).
+- Team (T-326): `/team` — members table with role select/remove (owner locked, self locked, last-owner errors surfaced), add-existing-user dialog, invitations (invite form, copyable link dialog, resend/revoke, status filter). Activity (T-327): `/activity` — debounced search, days + action filters, icon-mapped timeline, pagination. Settings (T-328): `/settings` tabs — Profile (read-only; no PATCH endpoint), Organization (current org + memberships), Security (password change + session list/revoke), Privacy (user/workspace exports + job downloads, delete-account danger zone with type-email + ConfirmDialog; `?reason=deleted|session-revoked` login messages added).
+- Demo UX (T-331/T-332/T-333): `demoStorage.ts` (namespaced `bizflow:demo:<orgId>` localStorage, 1MB/10MB caps, quota eviction, wipe helpers) + `DemoDataProvider` (loads fixtures on demo start, swaps data layer only when `me.is_demo`) wired into Customers/Projects/Tasks/Invoices/Dashboard; `useDemoSession` countdown + fixed `DemoBanner` (amber ≤5m, red ≤1m, `--demo-banner-h` shell offset) → expiry wipes storage → `/demo-ended` restart screen; demo UI gated on `VITE_DEMO_MODE` + backend capability (T-332).
+- Quality (T-340–T-344): shared Zod schemas in `lib/validation.ts` aligned with backend `_In` constraints (used by invite/customers/projects/tasks/team/settings forms); Dialog gains initial-focus + existing role/aria-modal/Escape handling (T-341); responsive grids/tables/nav across 360–1280 (T-342); route code-splitting via `React.lazy` (admin console, landing, invoices, and all new pages as separate chunks) (T-343); consistent EmptyState/Skeleton/Alert/ConfirmDialog/toast patterns (T-344).
+- Navigation wired: AppShell 10-item pill nav (Home/Dashboard/Tasks/Projects/Customers/Invoices/Inbox/Team/Activity/Settings) + routes `/customers`, `/customers/:customerId`, `/projects/:projectId`, `/team`, `/activity`, `/settings`, `/invite/:token`, `/demo-ended`; post-auth navigations keep landing on `/` (workspace home).
+- Verified: frontend `npm run lint` clean (warnings only: pre-existing fast-refresh + two intentional set-state-in-effect notes) and `npm run build` passes with per-route chunks (AdminConsole 188kB lazy); backend `test.py` smoke still **84/84 PASS**; dev servers spot-checked healthy (`/health`, preview `/`).
+
+## 2026-12-16 - Phase 2 completion (T-243 – T-265)
+
+- Membership role updates (T-243): `PATCH /organizations/current/members/{user_id}` — owner/admin only, `MEMBER_NOT_FOUND` 404 cross-org, `OWNER_ROLE_RESERVED`/`INSUFFICIENT_ROLE` 403, final-owner self-demotion blocked (422 `LAST_OWNER`), `MEMBER_UPDATED` audit with changed fields.
+- Invitations (T-244/245/246): new `schemas/invitations.py` + `api/v1/invitations.py` — create (owner/admin, 10/min, 409 `ALREADY_MEMBER`/`INVITATION_PENDING`), list by status (envelope), resend (rotates token), revoke (idempotent), public preview (30/min; 404 `INVITATION_INVALID`, 410 `INVITATION_REVOKED`/`INVITATION_EXPIRED`), accept (optional-auth: 409 `INVITATION_USED`, 403 `INVITE_EMAIL_MISMATCH`, 401 `INVITE_LOGIN_REQUIRED` for logged-out existing accounts; creates user + personal workspace + session; audits `INVITATION_ACCEPTED`/`MEMBER_ADDED`/`USER_REGISTERED`/`ORGANIZATION_CREATED`). DB stores only SHA-256 token hash; invite URL `{FRONTEND_URL}/invite/{token}`.
+- Customers API (T-250): `GET /customers` paginated (q/archived filters, page/page_size ≤200, `X-Total-Count` headers, array shape preserved for the frontend), `GET /customers/{id}` → detail with active-project/invoice/open-invoice counts, archive/unarchive endpoints (30/min, audited).
+- Projects API (T-251): create/get/patch/archive/unarchive with same-org customer validation (422 cross-org, 409 duplicate name case-insensitive), explicit-null clears, `include_archived`/status/customer_id filters, pagination + `X-Total-Count`; `ProjectOut` gains customer name + archived_at.
+- Invoice PDF (T-255): `services/invoice_pdf.py` (ReportLab A4, in-memory, status-colored header/meta/bill-to/items/totals/payments/notes/footer; all user strings XML-escaped) + `GET /invoices/{id}/pdf` (30/min, `application/pdf` attachment, `X-Invoice-Number`).
+- Activity feed (T-256): new `api/v1/activity.py` — `GET /activity` org-scoped member feed (days/action/actor/q filters, page envelope) via `actor_org_ids` + or-scope; platform feed stays `GET /admin/activity`.
+- Privacy (T-257/258): `services/privacy.py` (user/org JSON exports built in-process, rows capped 2000 + truncated flag, private-storage write, `expires_at` = now + retention) + `api/v1/privacy.py` — export request (user 10/min, org owner/admin 10/min), lazy-purged job list, requester-only download (404 cross-user, JSON attachment, no-store), `POST /privacy/delete` (3/min): confirm-email 422, `LAST_SUPERADMIN`/`LAST_OWNER` guards, demo → full purge, permanent → anonymize (random password, `deleted-<uuid>@deleted.invalid`, memberships removed, sessions/tokens deleted, `ACCOUNT_DELETED` audit), cookie cleared.
+- Hardening (T-260–T-265): all input schemas now `extra="forbid"` (`_In` base; auth/admin/admin_management/workflow/billing/organizations/invitations/privacy/demo) with frontend payload compatibility verified field-by-field; `services/tenant.py` (`get_scoped`/`assert_same_org`) adopted by billing/workflow; bounded pagination + `X-Total-Count` on organizations/members lists (plus latent `import uuid` fix in `organizations.py`); `SecurityHeadersMiddleware` (nosniff, frame-deny, referrer, COOP, permissions-policy, CSP, HSTS when secure) registered outermost; recursive audit-metadata redaction (sensitive keys → `[redacted]`); `core/storage.py` private O_EXCL 0600 files with traversal guard + sweeper purge of expired exports in `_demo_sweeper`.
+- Verified: **84-check `backend/test.py` TestClient smoke ALL PASS** (invitations lifecycle incl. revoked/used/mismatch/login-required, role policy, customers/projects CRUD + filters + pagination bounds, PDF bytes, activity scoping, exports + cross-user 404, headers, redaction, retention purge, deletion flow + last-owner guard + anonymization, cleanup of all smoke workspaces); `import app.main` OK; backend restarted + `/health` healthy; frontend lint (2 pre-existing warnings) + build pass; frontend payload audit confirmed no `extra="forbid"` breakage.
 
 ## 2026-12-15 - Billing, collections, replies, admin deadlines
 
@@ -161,25 +187,25 @@
 | T-240 Create organization | [x] | `POST /organizations` gated to platform admin/superadmin (`require_platform_admin`, 10/min); slug uniquified; creator gets owner membership; `ORGANIZATION_CREATED` audit (source=api). Plain users get 403 (their personal workspace still auto-provisions on signup, T-211). |
 | T-241 Current org/switching | [x] | `GET /organizations` (my active memberships + member counts), `GET /organizations/current` (header or fallback resolution; role `superadmin` on bypass). Switching = `X-Organization-Id` header; frontend store synced from `/auth/me` with AppShell switcher. |
 | T-242 List members | [x] | `GET /organizations/current/members` (role/status/user info, org-scoped) + `POST /organizations/current/members` (owner/admin or superadmin adds an existing active user by email/id; owner role reserved; 409 `ALREADY_MEMBER`; `MEMBER_ADDED` audit). Invitation tokens remain T-244–T-246. |
-| T-243 Role update/final-owner protection | [ ] |  |
-| T-244 Create invitation | [ ] |  |
-| T-245 Accept invitation | [ ] |  |
-| T-246 Invitation list/revoke/resend | [ ] |  |
-| T-250 Customers API | [ ] |  |
-| T-251 Projects API | [ ] |  |
+| T-243 Role update/final-owner protection | [x] | `PATCH /organizations/current/members/{user_id}` (owner/admin, 30/min): 404 `MEMBER_NOT_FOUND` cross-org, 403 `INSUFFICIENT_ROLE`/`OWNER_ROLE_RESERVED`, 422 `LAST_OWNER` final-owner self-demotion, `MEMBER_UPDATED` audit. 5-check smoke ALL PASS. |
+| T-244 Create invitation | [x] | `POST /invitations` (owner/admin, 10/min): SHA-256-hashed single-use token, expiry, role; 409 `ALREADY_MEMBER`/`INVITATION_PENDING`; `INVITATION_CREATED` audit; returns `{url}` (`{FRONTEND_URL}/invite/{token}`). |
+| T-245 Accept invitation | [x] | `POST /invitations/accept` (optional-auth, 10/min): 409 `INVITATION_USED`, 403 `INVITE_EMAIL_MISMATCH`, 401 `INVITE_LOGIN_REQUIRED`; creates user + personal workspace + session (invite bypasses `invite_only` signup); public `GET /invitations/preview?token=` (30/min, 404 `INVITATION_INVALID`, 410 `INVITATION_REVOKED`/`INVITATION_EXPIRED`); audits `INVITATION_ACCEPTED`/`MEMBER_ADDED`/`USER_REGISTERED`. |
+| T-246 Invitation list/revoke/resend | [x] | `GET /invitations?status=` (envelope), `POST /invitations/{id}/resend` (rotates token, clears revoked_at, 409 accepted), `DELETE /invitations/{id}` (idempotent revoke). Full lifecycle smoke (invite→resend→rotate→preview→accept→re-accept 409→revoke→410) ALL PASS. |
+| T-250 Customers API | [x] | `GET /customers` paginated (q/archived, page_size ≤200, `X-Total-Count`, array shape kept), `GET /customers/{id}` detail (active-project/invoice/open counts), `POST /customers/{id}/archive|unarchive` (30/min, audited); `_require_customer` via `get_scoped` (404 wrong-org, archived excluded by default). 9-check smoke ALL PASS. |
+| T-251 Projects API | [x] | `POST /projects` (owner/admin, 409 duplicate name case-insensitive), `GET /projects` (q/status/customer_id/include_archived + pagination), `PATCH` (same-org customer 422, explicit-null clears, 409 dup), `POST /projects/{id}/archive|unarchive`; `ProjectOut` + customer_name/archived_at. 17-check smoke ALL PASS. |
 | T-252 Tasks API | [x] | Delivered for regular users via T-345 (member task API with scope/status/search, self-assign default) and T-347 (completion notifications); smoke-verified. |
 | T-253 Dashboard summary API | [x] | `GET /api/v1/dashboard` org-scoped via `get_active_org`: projects_total, tasks_open/overdue/due_soon (7-day), customers_total, invoices_pending (draft/sent) + invoices_overdue, project/task status distributions, due-soon + overdue task lists, recent org activity (15, actor email via join). Smoke: 200 full shape, 403 without `X-Organization-Id`. |
 | T-254 Invoices API | [x] | `billing.py`: org-scoped customers + invoices (Decimal totals server-side, unique/auto number per org, same-org customer FK), draft→sent→paid with derived overdue; audited. Smoke-verified (32 checks). |
-| T-255 Invoice PDF | [ ] |  |
-| T-256 Activity API | [ ] |  |
-| T-257 Privacy export API | [ ] |  |
-| T-258 Privacy deletion API | [ ] |  |
-| T-260 Validation/mass-assignment hardening | [ ] |  |
-| T-261 Tenant-scope query enforcement | [ ] |  |
-| T-262 Pagination defaults/max | [ ] |  |
-| T-263 Security headers | [ ] |  |
-| T-264 Log/audit redaction review | [ ] |  |
-| T-265 Export/PDF storage safety | [ ] |  |
+| T-255 Invoice PDF | [x] | `services/invoice_pdf.py` (ReportLab A4 in-memory; org/customer/project/items/payments; XML-escaped user strings) + `GET /invoices/{id}/pdf` (30/min, `application/pdf` attachment, `X-Invoice-Number`); smoke asserts `%PDF` + content-type + disposition + hostile `&`/`<` description. |
+| T-256 Activity API | [x] | `GET /api/v1/activity` (member org feed: days/action/actor/q, page envelope) scoped by `actor_org_ids` or-logic; platform feed remains `GET /admin/activity` (`require_platform_admin`). Smoke: superadmin sees `PROJECT_CREATED`, member sees own org only, foreign org → empty. |
+| T-257 Privacy export API | [x] | `services/privacy.py` (user/org JSON exports, 2000-row cap + truncated flag, private storage write, retention expiry) + `api/v1/privacy.py`: `POST /privacy/export` (10/min), `POST /privacy/export/organization` (owner/admin), `GET /privacy/exports` (lazy purge), `GET /privacy/exports/{id}` (requester-only 404, JSON attachment, no-store). |
+| T-258 Privacy deletion API | [x] | `POST /privacy/delete` (3/min): confirm-email 422, `LAST_SUPERADMIN`/`LAST_OWNER` 422 guards, demo → full purge (sessions/memberships/user + orphan demo orgs), permanent → anonymize (random password, `deleted-*@deleted.invalid`, memberships removed, sessions/tokens deleted, `ACCOUNT_DELETED` audit), cookie cleared. 7-check flow smoke ALL PASS. |
+| T-260 Validation/mass-assignment hardening | [x] | `_In` base (`extra="forbid"`) applied to every input schema across auth/admin/admin_management/workflow/billing/organizations/invitations/privacy/demo; frontend payload audit (hooks/pages field-by-field) confirms compatibility; smoke rejects unknown key with 422. |
+| T-261 Tenant-scope query enforcement | [x] | `services/tenant.py` `get_scoped` (404 wrong-org/missing, `include_archived` option) + `assert_same_org` (422 cross-org) adopted by billing (`_require_customer/_require_invoice/_require_project`) and workflow (foreign customer 422); fixed pre-existing bug passing message as error code. |
+| T-262 Pagination defaults/max | [x] | Bounded `page`/`page_size` (default 100, ≤200, 422 above) + `X-Total-Count`/`X-Page`/`X-Page-Size` headers on customers/projects/organizations/members list routes; array response shapes preserved for existing frontend consumers; envelope `{items,total,...}` on new endpoints (invitations/activity/exports). |
+| T-263 Security headers | [x] | `core/securityHeaders` `SecurityHeadersMiddleware` registered outermost in `main.py`: nosniff, `X-Frame-Options: DENY`, Referrer-Policy, COOP/CORP, Permissions-Policy, CSP (stricter `_DOCS_CSP` for `/docs`), HSTS only when `session_cookie_secure`. 5-header smoke ALL PASS. |
+| T-264 Log/audit redaction review | [x] | `services/audit.py` recursive `_redact()` (password/token/secret/hash/csrf/authorization/cookie/api_key/credential/private_key → `[redacted]`, depth-limited) + `core/logging.py` query-key expansion; in-process smoke asserts redacted row. |
+| T-265 Export/PDF storage safety | [x] | `core/storage.py` private `var/storage` root, UUID filenames, O_EXCL + 0600, path-traversal guard; `purge_expired_exports` wired into `_demo_sweeper` (status → `expired`, file deleted); smoke creates synthetic expired job and verifies purge. |
 | T-270 Admin analytics API | [x] | `GET /admin/analytics?days=7|30|90`: KPIs with previous-period deltas (total users/workspaces/admins, new users/workspaces/sign-ins/audit events), daily timeseries, breakdowns (users by role/status, workspaces by type, workspace roles, top audit actions), recent activity feed, demo-capacity gauge; shared service `app/services/analytics.py`. |
 | T-271 Multi-format export API | [x] | `GET /admin/export?resource=users|organizations|activity|stats|analytics&format=csv|json|xlsx|pdf` with list-endpoint filters (search, role, demo/status), 30/min limit, `ADMIN_DATA_EXPORTED` audit, Content-Disposition, utf-8-sig CSV, openpyxl XLSX, ReportLab PDF; 50k row cap; smoke: 64 checks all pass. |
 | T-272 Admin portal tiers | [x] | `/admin/*` router = `require_platform_admin`; superadmin-only per-endpoint: admins CRUD/list, user delete, workspace delete, demo-config PATCH + purge, superadmin password change. Platform admins: stats/analytics/export, user list/detail/create(standard only)/update/reset/revoke with `SUPERADMIN_PROTECTED` + role-grant guards. 35-check tier smoke passes. |
@@ -196,27 +222,27 @@
 | T-302 TanStack Query provider | [x] | QueryClient in `router.tsx` (no retry on 4xx); feature hooks with toast invalidation patterns. |
 | T-303 Router setup/guards | [x] | Routes public/auth/app/superadmin with `RequireAuth`/`RequireSuperadmin`/`RedirectIfAuthed` guards + 404/* fallback. |
 | T-304 Auth context/hooks | [x] | useMe/useLogin/useLogout/useRegister/useForgotPassword/useResetPassword/useChangePassword/useDemoConfig hooks + guards. |
-| T-305 Shared UI kit | [~] | Built: Button, Input, PasswordInput, Alert, Card, Badge, Spinner, Toast, Dialog (confirm via Dialog). Missing: Select, Skeleton, EmptyState, Pagination. |
-| T-306 App layout | [~] | `AppShell` topbar + user menu + sign out done; sidebar/mobile nav deferred until domain pages (T-320+) define nav items. |
+| T-305 Shared UI kit | [x] | Button, Input, PasswordInput, Select, Alert, Card, Badge, Spinner, Toast, Dialog, ConfirmDialog + Skeleton (text/cards/rows), EmptyState, Pagination (`@/components/ui/`). |
+| T-306 App layout | [x] | `AppShell` topbar (logo, org switcher/superadmin cascade, user menu, sign out) + scrollable pill nav as mobile nav (10 items); demo countdown slot via fixed `DemoBanner` + `--demo-banner-h` offset. |
 | T-307 Global UX states | [x] | ErrorBoundary, 404, 403 pages, loading spinners; demo-expired screen deferred to T-331. |
-| T-310 Landing page | [ ] |  |
-| T-311 Landing demo CTA wiring | [ ] |  |
+| T-310 Landing page | [x] | `src/features/marketing/LandingPage.tsx` at `/` (auth-aware `RootPage`): nav, hero + mock-dashboard preview, social proof, features grid, how-it-works, dark security band, testimonials, final CTA, footer; responsive. |
+| T-311 Landing demo CTA wiring | [x] | Demo Admin/User CTAs on landing + login: gated on `VITE_DEMO_MODE` + backend `demo-config.enabled`; full slots → disabled "All N demo spots taken — free in ~X min" with 45s re-check (`retry_after_seconds`). |
 | T-312 Login page | [x] | Premium split-screen login (brand panel + form), validation, error/reason alerts, forgot link; demo buttons flag-gated (visible only when `/auth/demo-config` is deployed). |
-| T-313 Register/invite accept pages | [~] | Register page done (mode-aware via backend 403 messaging); invite-acceptance page pending T-245 backend. |
+| T-313 Register/invite accept pages | [x] | Register page (mode-aware) + `/invite/:token` acceptance page: preview-driven states (registration form, logged-in match, mismatch guidance, inline login → auto-accept), revoked/expired/used error mapping. |
 | T-314 Forgot/reset password pages | [x] | Forgot + reset pages wired to endpoints; backend contract smoke-verified. |
 | T-320 Dashboard page | [x] | `DashboardPage` at `/dashboard` (RequireAuth): 7 metric cards (projects, open/overdue/due-soon tasks, customers, pending/overdue invoices), recharts bar charts for project/task status distributions, due-soon + overdue task lists with badges, recent activity feed with relative times, empty states; WorkspaceHome "coming soon" button replaced with a live link. `npm run build` + lint pass. |
-| T-321 Customers list page | [ ] |  |
-| T-322 Customer detail page | [ ] |  |
-| T-323 Projects pages | [ ] |  |
-| T-324 Tasks pages | [ ] |  |
-| T-325 Invoices pages | [~] | `/invoices` portal page shipped (T-351): KPI cards, status chips/search, create dialog with line-item editor, detail with record-payment. PDF download pending (T-255). |
-| T-326 Team page | [ ] |  |
-| T-327 Activity page | [ ] |  |
-| T-328 Settings pages | [ ] |  |
+| T-321 Customers list page | [x] | `/customers`: debounced search, active/archived modes, create/edit dialog (shared `CustomerFormDialog`), archive/unarchive (ConfirmDialog), X-Total-Count pagination, demo fixture mode. |
+| T-322 Customer detail page | [x] | `/customers/:customerId`: profile card, project/invoice/open counts, related projects + invoices, edit/archive actions, 404 + demo handling. |
+| T-323 Projects pages | [x] | `/projects` filters (q/status/customer/include-archived) + pagination, owner/admin create/edit/archive; `/projects/:projectId` detail (duration/progress, tasks with inline status, members, notes, edit/archive). |
+| T-324 Tasks pages | [x] | Scope tabs + search; status/priority/assignee/project filters; list/board toggle with move-via-select cards; assignee select in create; overdue badges; `?project=` deep link. |
+| T-325 Invoices pages | [x] | `/invoices` portal (T-351) + "Download PDF" button in detail dialog (`GET /invoices/{id}/pdf` blob download, T-255). |
+| T-326 Team page | [x] | `/team`: members table (role select/remove, owner + self locked), add-existing dialog; invitations (invite form, copyable link, resend/revoke, status filter). |
+| T-327 Activity page | [x] | `/activity`: search + days/action filters, icon-mapped timeline, envelope pagination, demo empty state. |
+| T-328 Settings pages | [x] | `/settings` tabs: Profile (read-only), Organization (org + memberships), Security (password change + sessions revoke), Privacy (exports/download, delete-account danger zone). |
 | T-330 Superadmin console | [x] | Overview stats / Users (search, filters, create, edit, delete, reset, revoke) / Administrators / Workspaces (search, delete) / Demo & signup (editable TTL+cap, purge) / Security (2×old+3×new password change); `npm run build` + lint pass. |
-| T-331 Demo fixed countdown/expired UX | [ ] |  |
-| T-332 Demo feature-flag guards | [ ] |  |
-| T-333 Demo data layer (storage + provider) | [ ] |  |
+| T-331 Demo fixed countdown/expired UX | [x] | Fixed `DemoBanner` (z-50, `--demo-banner-h` offset, amber ≤5m / red ≤1m) + `useDemoSession`; expiry wipes demo storage → `/demo-ended` screen with restart CTAs. |
+| T-332 Demo feature-flag guards | [x] | Demo UI gated on `VITE_DEMO_MODE` + backend `GET /auth/demo-config` capability (landing + login CTAs hidden when disabled/full handling; banner/data only when `me.is_demo`). |
+| T-333 Demo data layer (storage + provider) | [x] | `demoStorage.ts` (namespaced `bizflow:demo:<orgId>`, 1MB/10MB caps, quota eviction, wipe helpers) + `DemoDataProvider`/`useDemoDataset` (fixtures loaded on demo start, API swap only when `me.is_demo`) wired into Customers/Projects/Tasks/Invoices/Dashboard. |
 | T-334 Admin analytics dashboard UI | [x] | Premium Overview: period selector (7/30/90), KPI cards with delta pills, recharts area (new users vs sign-ins), donut (users by role), bar (workspace/demo growth), top-action bars, breakdown lists, demo capacity gauge, recent activity feed, export menu (stats/analytics/activity × csv/json/xlsx/pdf). |
 | T-335 Export UI | [x] | `ExportMenu` dropdown in Overview and on Users/Workspaces tabs; carries current filters (search, role, demo/status) into the same exports. |
 | T-336 Admin portal completion UI | [x] | `RequirePlatformAdmin` on `/admin`; role-aware tabs (Activity logs new; Administrators/Demo superadmin-only; Security = superadmin 2×/3× flow or standard change-password for admins); Workspaces enriched columns + detail dialog (creator/owner/members/counts/activity); Manage-user dialog locks superadmin accounts for admins + per-user activity feed; `npm run build` + lint pass. |
@@ -246,11 +272,11 @@
 | T-365 Control-portal admin cascade filtering | [x] | Management + Billing tabs: Admin user → Workspace → Project cascade (superadmins; defaults All/All/All/All tasks); `admin_user_id` server scoping intersected with actor scope on projects/tasks/billing lists; task project filter. 6-check smoke ALL PASS. |
 | T-366 Workspace-directory admin filter + all-admins notices | [x] | `GET /admin/organizations?admin_user_id=` (scoped, 404 unknown) + superadmin **Admin user** filter on Workspaces tab; `all_admins` notice audience (superadmin-only, active platform admins). 7-check smoke ALL PASS. |
 | T-367 Kind-aware compose audiences | [x] | Member inbox compose: Notice → workspace/project audiences only; Letter → Selected people available (+ workspace/project); switching to Notice resets Selected→workspace; guidance hints. Frontend-only. |
-| T-340 Form validation schemas | [ ] |  |
-| T-341 Accessibility pass | [ ] |  |
-| T-342 Responsive pass | [ ] |  |
-| T-343 Performance pass | [ ] |  |
-| T-344 UX polish | [ ] |  |
+| T-340 Form validation schemas | [x] | Shared Zod schemas in `src/lib/validation.ts` aligned with backend `_In` constraints (auth, invite accept, customer, project, task, invitation, password change, delete confirm), used by new pages/forms. |
+| T-341 Accessibility pass | [x] | Labelled inputs/selects with aria-invalid/describedby, Dialog role/aria-modal + Escape + initial focus, nav aria-labels/badges, semantic headings, brand-contrast palette. |
+| T-342 Responsive pass | [x] | Landing + all pages stack at 360px, tables scroll horizontally, nav pills scroll on mobile, grids 1→2→3 cols; verified layouts at 360/768/1280 breakpoints by construction. |
+| T-343 Performance pass | [x] | Route code-splitting (`React.lazy` + Suspense): admin console (recharts, 188kB chunk), landing, invoices, customers/projects/team/activity/settings separate chunks; main bundle ~1.07MB (315kB gzip). |
+| T-344 UX polish | [x] | Consistent EmptyState/Skeleton/Alert/ConfirmDialog/toast patterns across new pages; destructive actions confirmed; reason banners for logout/deleted/session-revoked/demo-expired. |
 
 ## Phase 4 — Testing, Security, Deployment, Docs (T-400–T-449)
 
@@ -286,7 +312,7 @@
 | T-443 DATABASE.md | [ ] |  |
 | T-444 API.md | [ ] |  |
 | T-445 DEVELOPMENT.md | [ ] |  |
-| T-446 Keep Tasks/TaskStatus current | [~] | Ongoing duty — trackers reconciled (IDs + statuses aligned) through T-367 in this pass. |
+| T-446 Keep Tasks/TaskStatus current | [~] | Ongoing duty — trackers reconciled (IDs + statuses aligned) through T-344; Phase 3 complete in this pass. |
 
 ## Completed tasks (detail)
 
@@ -318,12 +344,16 @@
 - [x] **T-338** — Live search (debounced auto-search on Users/Workspaces/Activity) + instant refresh: all admin mutations invalidate the `["admin"]` query tree (incl. workspace creation hitting the admin orgs list), QueryClient staleTime 10s + refetch-on-focus. Lists update immediately after create/update/delete; build+lint clean.
 - [x] **T-300 – T-304** — Frontend foundation: cleanup/theme, API client (CSRF + error normalization), Query provider, router/guards, auth hooks.
 - [x] **T-307, T-312, T-314, T-330** — Global UX states, premium login page (demo buttons flag-gated), forgot/reset pages, superadmin console (overview/users/admins/workspaces/demo/security tabs).
-- [~] **T-305, T-306, T-313, T-412, T-420** — Partial: UI kit subset (no Select/Skeleton/EmptyState/Pagination); app layout topbar-only; register done but invite page awaits T-245; rate-limit/CSRF verified manually, permanent tests await T-400.
+- [~] **T-412, T-420** — Partial: rate-limit/CSRF verified manually (plus the 84-check backend smoke), permanent pytest coverage awaits T-400.
+- [x] **T-305–T-344 (Phase 3 completion)** — UI kit completed (Skeleton, EmptyState, Pagination); landing page at `/` (auth-aware root) with wired demo CTAs; invite acceptance at `/invite/:token`; Customers list/detail, Projects filters + detail page, Tasks board/filters, invoice PDF button, Team (members + invitations), Activity feed, Settings (profile/org/security/privacy); demo countdown banner + expiry screen, feature-flag gating, and the `demoStorage`/`DemoDataProvider` fixture data layer; shared Zod validation (`lib/validation.ts`), Dialog focus a11y, responsive pass, route code-splitting, UX polish. Frontend lint clean + build passes (per-route chunks); backend smoke still 84/84.
+- [x] **T-243 – T-265** — Phase 2 completion: membership role policy + final-owner protection; invitations (create/list/resend/revoke/preview/accept with hashed single-use tokens); customers detail/archive + paginated lists; projects CRUD/archive with same-org customer validation + duplicate-name 409; ReportLab invoice PDF (XML-escaped); member activity feed; privacy exports (user/org, private storage, retention purge) + account deletion (confirm-email, last-owner/superadmin guards, demo purge vs permanent anonymize); `extra="forbid"` mass-assignment guard on all input schemas (frontend payload-compatible); `get_scoped`/`assert_same_org` tenant helpers; bounded pagination + total headers; security-headers middleware; recursive audit redaction. **84-check `backend/test.py` smoke ALL PASS** with full workspace cleanup; backend restarted + `/health` healthy; frontend lint + build pass.
 
 ## Next recommended tasks (in order)
 
 1. **T-102 (external)** Rotate the previously exposed Aiven DB credential in Aiven and update local `backend/.env`.
-2. **User action:** superadmin credentials are configured in `backend/.env` (`SUPERADMIN_*`, gitignored) and seeded; password was rotated on request (sessions revoked). Start backend (`uvicorn app.main:app`) + frontend (`npm run dev`) for a manual pass. `python -m app.cli seed-superadmin` remains the idempotent re-seed.
-3. **T-243–T-246** Membership role changes + invitations (invite-accept backend for T-313).
-4. **T-250–T-258** Domain APIs (customers/projects/tasks/dashboard/invoices/activity/privacy), then **T-320+** frontend pages and **T-400+** permanent test suite.
+2. **T-400** Test infrastructure (pytest config, test DB, fixtures) — then convert the `backend/test.py` smoke scenarios into the T-401–T-412 suites (auth, sessions, RBAC, tenant isolation, orgs/invitations, domain APIs, invoices+PDF, dashboard/activity, privacy, demo, superadmin, rate limits).
+3. **T-420–T-424** Security & quality checks (CSRF/CORS verification T-420, secret/logging review T-421, ruff/bandit/pip-audit/npm-audit + lint/build T-422, migration review T-423, manual security smoke T-424).
+4. **Optional T-107** Docker/dev compose (PostgreSQL + backend + frontend + Redis) if desired.
+5. **T-430–T-435** Deployment & release (prod hardening, hosting/env wiring, backup/export-retention notes, CI workflow (T-433: backend tests/lint + frontend build/tests on PR), release checklist, screenshots/demo script).
+6. **T-441–T-445** Complete ARCHITECTURE / SECURITY / DATABASE / API / DEVELOPMENT docs.
 

@@ -1,4 +1,4 @@
-﻿"""Admin management schemas (projects, tasks, notices)."""
+"""Admin management schemas (projects, tasks, notices)."""
 
 import uuid
 from datetime import date, datetime
@@ -11,6 +11,11 @@ class _Base(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+class _In(BaseModel):
+    # Input models reject unknown keys (mass-assignment guard, T-260).
+    model_config = ConfigDict(extra="forbid")
+
+
 class AdminCustomerOut(_Base):
     id: uuid.UUID
     organization_id: uuid.UUID
@@ -20,7 +25,7 @@ class AdminCustomerOut(_Base):
     created_at: datetime
 
 
-class AdminCustomerCreateIn(_Base):
+class AdminCustomerCreateIn(_In):
     organization_id: uuid.UUID
     name: str = Field(min_length=2, max_length=255)
     email: str | None = Field(default=None, max_length=255)
@@ -47,7 +52,7 @@ class AdminProjectOut(_Base):
     member_count: int = 0
 
 
-class AdminProjectCreateIn(_Base):
+class AdminProjectCreateIn(_In):
     organization_id: uuid.UUID
     name: str = Field(min_length=2, max_length=255)
     description: str | None = Field(default=None, max_length=4000)
@@ -57,7 +62,7 @@ class AdminProjectCreateIn(_Base):
     due_date: date | None = None
 
 
-class AdminProjectUpdateIn(_Base):
+class AdminProjectUpdateIn(_In):
     name: str | None = Field(default=None, min_length=2, max_length=255)
     description: str | None = Field(default=None, max_length=4000)
     customer_id: uuid.UUID | None = None
@@ -74,7 +79,7 @@ class AdminProjectUpdateIn(_Base):
         return self
 
 
-class AdminProjectAssignIn(_Base):
+class AdminProjectAssignIn(_In):
     user_id: uuid.UUID
     role: str = Field(default="member", max_length=32)
 
@@ -104,7 +109,7 @@ class AdminTaskOut(_Base):
     updated_at: datetime | None = None
 
 
-class AdminTaskCreateIn(_Base):
+class AdminTaskCreateIn(_In):
     organization_id: uuid.UUID
     project_id: uuid.UUID | None = None
     assignee_id: uuid.UUID | None = None
@@ -115,7 +120,7 @@ class AdminTaskCreateIn(_Base):
     due_date: date | None = None
 
 
-class AdminTaskUpdateIn(_Base):
+class AdminTaskUpdateIn(_In):
     project_id: uuid.UUID | None = None
     assignee_id: uuid.UUID | None = None
     clear_assignee: bool = False
@@ -151,7 +156,7 @@ class AdminNoticeOut(_Base):
     created_at: datetime
 
 
-class AdminNoticeCreateIn(_Base):
+class AdminNoticeCreateIn(_In):
     kind: Literal["notice", "letter"] = "notice"
     title: str = Field(min_length=2, max_length=255)
     body: str = Field(min_length=2, max_length=8000)

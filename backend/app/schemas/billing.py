@@ -12,6 +12,11 @@ class _Base(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+class _In(BaseModel):
+    # Input models reject unknown keys — mass-assignment guard (T-260).
+    model_config = ConfigDict(extra="forbid")
+
+
 # ---------------------------------------------------------------------------
 # Customers
 # ---------------------------------------------------------------------------
@@ -25,10 +30,17 @@ class CustomerOut(_Base):
     phone: str | None = None
     company: str | None = None
     notes: str | None = None
+    archived_at: datetime | None = None
     created_at: datetime
 
 
-class CustomerCreateIn(_Base):
+class CustomerDetailOut(CustomerOut):
+    project_count: int = 0
+    invoice_count: int = 0
+    open_invoice_count: int = 0
+
+
+class CustomerCreateIn(_In):
     name: str = Field(min_length=2, max_length=255)
     email: str | None = Field(default=None, max_length=255)
     phone: str | None = Field(default=None, max_length=50)
@@ -36,7 +48,7 @@ class CustomerCreateIn(_Base):
     notes: str | None = Field(default=None, max_length=2000)
 
 
-class CustomerUpdateIn(_Base):
+class CustomerUpdateIn(_In):
     name: str | None = Field(default=None, max_length=255)
     email: str | None = Field(default=None, max_length=255)
     phone: str | None = Field(default=None, max_length=50)
@@ -55,7 +67,7 @@ class CustomerUpdateIn(_Base):
 # ---------------------------------------------------------------------------
 
 
-class InvoiceItemIn(_Base):
+class InvoiceItemIn(_In):
     description: str = Field(min_length=1, max_length=512)
     quantity: Decimal = Field(default=Decimal("1"), gt=0, max_digits=12, decimal_places=3)
     unit_price: Decimal = Field(default=Decimal("0"), ge=0, max_digits=14, decimal_places=2)
@@ -70,7 +82,7 @@ class InvoiceItemOut(_Base):
     sort_order: int
 
 
-class InvoiceCreateIn(_Base):
+class InvoiceCreateIn(_In):
     customer_id: uuid.UUID
     project_id: uuid.UUID | None = None
     invoice_number: str | None = Field(default=None, max_length=64)
@@ -96,7 +108,7 @@ class InvoiceCreateIn(_Base):
         return self
 
 
-class InvoiceUpdateIn(_Base):
+class InvoiceUpdateIn(_In):
     # Member-side transitions only; submitted locks the invoice for the user
     # (T-357). Admin close/incomplete decisions live in AdminInvoiceUpdateIn.
     status: Literal["sent", "submitted", "void"] | None = None
@@ -160,7 +172,7 @@ class AdminInvoiceDetailOut(AdminInvoiceOut):
     status_log: list[InvoiceStatusLogOut] = []
 
 
-class AdminInvoiceUpdateIn(_Base):
+class AdminInvoiceUpdateIn(_In):
     # Admin decisions (T-357): close (green) or return incomplete (red);
     # sent reopens an incomplete invoice back to pending.
     status: Literal["closed", "incomplete", "void", "sent"] | None = None
@@ -181,7 +193,7 @@ class AdminInvoiceUpdateIn(_Base):
 # ---------------------------------------------------------------------------
 
 
-class PaymentIn(_Base):
+class PaymentIn(_In):
     amount: Decimal = Field(gt=0, max_digits=14, decimal_places=2)
     # Real-world deposit channels (T-361).
     method: Literal["cash_deposit", "bank_transfer", "card", "cheque", "mobile_wallet", "other"] = (

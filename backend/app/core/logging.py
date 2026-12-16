@@ -11,7 +11,19 @@ from starlette.responses import Response
 REQUEST_ID_HEADER = "X-Request-ID"
 
 # Query params whose values must never be logged.
-_REDACT_QUERY_KEYS = {"token", "password", "secret", "csrf"}
+_REDACT_QUERY_KEYS = {
+    "token",
+    "password",
+    "secret",
+    "csrf",
+    "token_hash",
+    "password_hash",
+    "session",
+    "api_key",
+    "apikey",
+    "authorization",
+    "auth",
+}
 
 
 def configure_logging(debug: bool = False) -> None:

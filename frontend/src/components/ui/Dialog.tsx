@@ -1,5 +1,5 @@
 import { X } from "lucide-react";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 
 import { cn } from "@/lib/cn";
 
@@ -26,6 +26,8 @@ const SIZES = {
  * history, member lists) is always reachable without leaving the modal.
  */
 export function Dialog({ open, onClose, title, description, children, footer, size = "md" }: DialogProps) {
+  const panelRef = useRef<HTMLDivElement>(null);
+
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -33,6 +35,8 @@ export function Dialog({ open, onClose, title, description, children, footer, si
     };
     document.addEventListener("keydown", onKey);
     document.body.style.overflow = "hidden";
+    // Move keyboard focus into the dialog for screen-reader/keyboard users (T-341).
+    panelRef.current?.focus({ preventScroll: true });
     return () => {
       document.removeEventListener("keydown", onKey);
       document.body.style.overflow = "";
@@ -49,6 +53,8 @@ export function Dialog({ open, onClose, title, description, children, footer, si
         aria-hidden
       />
       <div
+        ref={panelRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-label={title}

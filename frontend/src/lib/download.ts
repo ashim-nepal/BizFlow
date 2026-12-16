@@ -1,11 +1,12 @@
 /**
- * Admin data export download (T-271).
+ * Blob download helpers.
  *
- * Fetches `/admin/export` as a blob, reads the filename the server sent in
- * `Content-Disposition`, and hands it to the browser's download manager.
- * Errors keep the normalized `ApiError` (the API client unwraps the JSON
- * envelope out of the blob), so failures surface as toasts, not silent
- * "downloads" of an error page.
+ * `downloadExport` (T-271) fetches `/admin/export` as a blob; `downloadFile`
+ * fetches any protected binary/text resource (invoice PDF, privacy exports).
+ * Both read the filename from `Content-Disposition` when present. Errors
+ * keep the normalized `ApiError` (the API client unwraps the JSON envelope
+ * out of the blob), so failures surface as toasts, not silent "downloads"
+ * of an error page.
  */
 
 import { api } from "@/lib/api";
@@ -19,10 +20,15 @@ const EXTENSIONS: Record<ExportFormat, string> = {
 };
 
 /** Pull `filename="..."` out of a Content-Disposition header. */
-function filenameFromHeader(header: string | undefined, fallback: string): string {
+function filenameFromHeader(header: string | null | undefined, fallback: string): string {
   if (!header) return fallback;
-  const match = /filename="?([^";]+)"?/i.exec(header);
-  return match?.[1] ?? fallback;
+  const match = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(header);
+  if (!match?.[1]) return fallback;
+  try {
+    return decodeURIComponent(match[1]);
+  } catch {
+    return match[1];
+  }
 }
 
 /** Trigger a browser download for an in-memory blob. */
@@ -39,8 +45,8 @@ function saveBlob(blob: Blob, filename: string): void {
 }
 
 /**
- * Download an export. Returns the filename on success so callers can
- * show a confirmation toast.
+ * Download an admin data export. Returns the filename on success so callers
+ * can show a confirmation toast.
  */
 export async function downloadExport(query: ExportQuery): Promise<string> {
   const { resource, format, ...params } = query;
@@ -59,5 +65,23 @@ export async function downloadExport(query: ExportQuery): Promise<string> {
     fallback,
   );
   saveBlob(data, filename);
+  return filename;
+}
+
+/**
+ * Fetch a protected binary/text resource as a blob and trigger a browser
+ * download (invoice PDF T-255, privacy export files T-257). Returns the
+ * saved filename.
+ */
+export async function downloadFile(
+  url: string,
+  fallbackFilename: string,
+): Promise<string> {
+  const response = await api.get(url, { responseType: "blob" });
+  const filename = filenameFromHeader(
+    response.headers["content-disposition"] as string | undefined,
+    fallbackFilename,
+  );
+  saveBlob(response.data as Blob, filename);
   return filename;
 }

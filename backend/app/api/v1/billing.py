@@ -21,7 +21,7 @@ from datetime import date, datetime, timezone
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Query, Request, status
+from fastapi import APIRouter, Depends, Query, Request, Response, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -40,6 +40,7 @@ from app.models import (
     Project,
     User,
 )
+from app.models.base import utcnow
 from app.schemas.billing import (
     AdminCollectionsOut,
     AdminInvoiceDetailOut,
@@ -49,6 +50,7 @@ from app.schemas.billing import (
     CollectionsSummaryOut,
     CurrencyCollectionOut,
     CustomerCreateIn,
+    CustomerDetailOut,
     CustomerOut,
     CustomerUpdateIn,
     InvoiceCreateIn,
@@ -64,6 +66,8 @@ from app.schemas.billing import (
     RecentPaymentOut,
 )
 from app.services.audit import write_audit
+from app.services.invoice_pdf import build_invoice_pdf
+from app.services.tenant import get_scoped
 
 router = APIRouter(tags=["billing"])
 
@@ -80,24 +84,39 @@ def _money(value: Decimal) -> Decimal:
 
 
 def _require_customer(db: Session, organization_id: uuid.UUID, customer_id: uuid.UUID) -> Customer:
-    customer = db.get(Customer, customer_id)
-    if customer is None or customer.organization_id != organization_id or customer.archived_at is not None:
-        raise NotFoundError("Customer not found.")
-    return customer
+    # T-261: always fetched through the tenant-scope helper (org-checked).
+    return get_scoped(
+        db,
+        Customer,
+        customer_id,
+        organization_id,
+        error_code="CUSTOMER_NOT_FOUND",
+        message="Customer not found.",
+        include_archived=False,
+    )
 
 
 def _require_invoice(db: Session, organization_id: uuid.UUID, invoice_id: uuid.UUID) -> Invoice:
-    invoice = db.get(Invoice, invoice_id)
-    if invoice is None or invoice.organization_id != organization_id:
-        raise NotFoundError("Invoice not found.")
-    return invoice
+    return get_scoped(
+        db,
+        Invoice,
+        invoice_id,
+        organization_id,
+        error_code="INVOICE_NOT_FOUND",
+        message="Invoice not found.",
+    )
 
 
 def _require_project(db: Session, organization_id: uuid.UUID, project_id: uuid.UUID) -> Project:
-    project = db.get(Project, project_id)
-    if project is None or project.organization_id != organization_id or project.archived_at is not None:
-        raise NotFoundError("Project not found.")
-    return project
+    return get_scoped(
+        db,
+        Project,
+        project_id,
+        organization_id,
+        error_code="PROJECT_NOT_FOUND",
+        message="Project not found.",
+        include_archived=False,
+    )
 
 
 def _log_status(
@@ -318,19 +337,148 @@ def _apply_items(db: Session, invoice: Invoice, items_in) -> Decimal:
 
 @router.get("/customers", response_model=list[CustomerOut])
 def list_customers(
+    response: Response,
     q: str | None = Query(default=None, max_length=100),
-    limit: int = Query(default=100, ge=1, le=200),
+    archived: bool | None = Query(
+        default=None, description="true = archived only; false/omitted = active only"
+    ),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=100, ge=1, le=200),
     org: OrgContext = Depends(get_active_org),
     db: Session = Depends(get_db),
 ) -> list[CustomerOut]:
-    stmt = select(Customer).where(
-        Customer.organization_id == org.organization.id,
-        Customer.archived_at.is_(None),
-    )
+    """Org-scoped customer list with search + pagination (T-250/T-262).
+
+    Returns the page's rows; the total matching count travels in the
+    ``X-Total-Count`` response header so clients can page without a shape
+    change.
+    """
+    stmt = select(Customer).where(Customer.organization_id == org.organization.id)
+    if archived:
+        stmt = stmt.where(Customer.archived_at.is_not(None))
+    else:
+        stmt = stmt.where(Customer.archived_at.is_(None))
     if q and q.strip():
         stmt = stmt.where(Customer.name.ilike(f"%{q.strip()}%"))
-    rows = db.execute(stmt.order_by(Customer.name.asc()).limit(limit)).scalars().all()
+    total = int(db.execute(select(func.count()).select_from(stmt.subquery())).scalar_one())
+    rows = (
+        db.execute(
+            stmt.order_by(Customer.name.asc())
+            .offset((page - 1) * page_size)
+            .limit(page_size)
+        )
+        .scalars()
+        .all()
+    )
+    response.headers["X-Total-Count"] = str(total)
+    response.headers["X-Page"] = str(page)
+    response.headers["X-Page-Size"] = str(page_size)
     return [CustomerOut.model_validate(c) for c in rows]
+
+
+@router.get("/customers/{customer_id}", response_model=CustomerDetailOut)
+def get_customer(
+    customer_id: uuid.UUID,
+    org: OrgContext = Depends(get_active_org),
+    db: Session = Depends(get_db),
+) -> CustomerDetailOut:
+    customer = get_scoped(
+        db,
+        Customer,
+        customer_id,
+        org.organization.id,
+        error_code="CUSTOMER_NOT_FOUND",
+        message="That customer was not found.",
+    )
+    project_count = int(
+        db.execute(
+            select(func.count())
+            .select_from(Project)
+            .where(
+                Project.organization_id == org.organization.id,
+                Project.customer_id == customer.id,
+                Project.archived_at.is_(None),
+            )
+        ).scalar_one()
+    )
+    invoice_rows = db.execute(
+        select(Invoice.status)
+        .where(
+            Invoice.organization_id == org.organization.id,
+            Invoice.customer_id == customer.id,
+        )
+    ).scalars().all()
+    open_count = sum(1 for s in invoice_rows if s in ("sent", "overdue", "submitted", "incomplete"))
+    return CustomerDetailOut(
+        **CustomerOut.model_validate(customer).model_dump(),
+        project_count=project_count,
+        invoice_count=len(invoice_rows),
+        open_invoice_count=open_count,
+    )
+
+
+@router.post(
+    "/customers/{customer_id}/archive",
+    response_model=CustomerOut,
+    summary="Archive a customer (T-250)",
+)
+@limiter.limit("30/minute")
+def archive_customer(
+    customer_id: uuid.UUID,
+    request: Request,
+    org: OrgContext = Depends(get_active_org),
+    db: Session = Depends(get_db),
+) -> CustomerOut:
+    customer = _require_customer(db, org.organization.id, customer_id)
+    customer.archived_at = utcnow()
+    write_audit(
+        db,
+        action="CUSTOMER_ARCHIVED",
+        actor_user_id=org.user.id,
+        organization_id=org.organization.id,
+        target_type="customer",
+        target_id=customer.id,
+        metadata={"name": customer.name},
+    )
+    db.commit()
+    db.refresh(customer)
+    return CustomerOut.model_validate(customer)
+
+
+@router.post(
+    "/customers/{customer_id}/unarchive",
+    response_model=CustomerOut,
+    summary="Restore an archived customer (T-250)",
+)
+@limiter.limit("30/minute")
+def unarchive_customer(
+    customer_id: uuid.UUID,
+    request: Request,
+    org: OrgContext = Depends(get_active_org),
+    db: Session = Depends(get_db),
+) -> CustomerOut:
+    customer = get_scoped(
+        db,
+        Customer,
+        customer_id,
+        org.organization.id,
+        error_code="CUSTOMER_NOT_FOUND",
+        message="That customer was not found.",
+    )
+    if customer.archived_at is not None:
+        customer.archived_at = None
+        write_audit(
+            db,
+            action="CUSTOMER_UNARCHIVED",
+            actor_user_id=org.user.id,
+            organization_id=org.organization.id,
+            target_type="customer",
+            target_id=customer.id,
+            metadata={"name": customer.name},
+        )
+        db.commit()
+        db.refresh(customer)
+    return CustomerOut.model_validate(customer)
 
 
 @router.post("/customers", response_model=CustomerOut, status_code=status.HTTP_201_CREATED)
@@ -574,6 +722,50 @@ def get_invoice(
         ],
         payments=[_payment_out(db, p) for p in payments],
         status_log=_status_log_out(db, _invoice_logs(db, invoice.id)),
+    )
+
+
+@router.get(
+    "/invoices/{invoice_id}/pdf",
+    summary="Download the invoice as a PDF (T-255)",
+)
+@limiter.limit("30/minute")
+def download_invoice_pdf(
+    invoice_id: uuid.UUID,
+    request: Request,
+    org: OrgContext = Depends(get_active_org),
+    db: Session = Depends(get_db),
+) -> Response:
+    """Org-scoped invoice PDF — ReportLab, in-memory, attachment download."""
+    invoice = _require_invoice(db, org.organization.id, invoice_id)
+    if _sync_overdue(db, invoice):
+        db.commit()
+        db.refresh(invoice)
+    customer = db.get(Customer, invoice.customer_id)
+    project = db.get(Project, invoice.project_id) if invoice.project_id else None
+    payment_rows = db.execute(
+        select(Payment, User.email)
+        .join(User, User.id == Payment.created_by, isouter=True)
+        .where(Payment.invoice_id == invoice.id)
+        .order_by(Payment.received_on.asc(), Payment.created_at.asc())
+    ).all()
+    content, filename = build_invoice_pdf(
+        invoice=invoice,
+        organization=org.organization,
+        customer=customer,
+        project=project,
+        items=list(invoice.items),
+        payments=[(payment, email) for payment, email in payment_rows],
+        paid_total=_paid_total(db, invoice.id),
+        generated_at=datetime.now(timezone.utc),
+    )
+    return Response(
+        content=content,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "X-Invoice-Number": invoice.invoice_number,
+        },
     )
 
 

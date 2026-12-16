@@ -43,6 +43,12 @@ class Settings(BaseSettings):
 
     self_signup_mode: Literal["invite_only", "open", "closed"] = "invite_only"
 
+    # Private file storage (T-265): exports/PDFs live under a non-public
+    # directory with random names and are only reachable via authenticated
+    # download endpoints. Relative paths resolve against the backend root.
+    storage_dir: str = "var/storage"
+    export_retention_days: int = Field(default=7, ge=1, le=90)
+
     superadmin_email: str = ""
     superadmin_password: str = ""
     superadmin_full_name: str = "BizFlow Superadmin"

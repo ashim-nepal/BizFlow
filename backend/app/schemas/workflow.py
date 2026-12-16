@@ -13,6 +13,11 @@ class _Base(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+class _In(BaseModel):
+    # Input models reject unknown keys — mass-assignment guard (T-260).
+    model_config = ConfigDict(extra="forbid")
+
+
 # ---------------------------------------------------------------------------
 # Tasks
 # ---------------------------------------------------------------------------
@@ -39,7 +44,7 @@ class TaskDetailOut(UserTaskOut):
     note_count: int = 0
 
 
-class TaskCreateIn(_Base):
+class TaskCreateIn(_In):
     project_id: uuid.UUID | None = None
     assignee_id: uuid.UUID | None = None
     title: str = Field(min_length=2, max_length=255)
@@ -49,7 +54,7 @@ class TaskCreateIn(_Base):
     due_date: date | None = None
 
 
-class TaskUpdateIn(_Base):
+class TaskUpdateIn(_In):
     status: Literal["todo", "in_progress", "review", "done", "cancelled"] | None = None
     priority: Literal["low", "medium", "high", "urgent"] | None = None
     description: str | None = Field(default=None, max_length=4000)
@@ -72,13 +77,41 @@ class ProjectOut(_Base):
     name: str
     description: str | None = None
     status: str
+    customer_id: uuid.UUID | None = None
+    customer_name: str | None = None
     start_date: date | None = None
     due_date: date | None = None
+    archived_at: datetime | None = None
     created_at: datetime
     task_count: int = 0
     tasks_done: int = 0
     member_count: int = 0
     my_role: str | None = None
+
+
+class ProjectCreateIn(_In):
+    name: str = Field(min_length=2, max_length=255)
+    description: str | None = Field(default=None, max_length=4000)
+    status: Literal["planned", "in_progress", "on_hold", "completed", "cancelled"] = "planned"
+    customer_id: uuid.UUID | None = None
+    start_date: date | None = None
+    due_date: date | None = None
+
+
+class ProjectUpdateIn(_In):
+    name: str | None = Field(default=None, min_length=2, max_length=255)
+    description: str | None = Field(default=None, max_length=4000)
+    status: Literal["planned", "in_progress", "on_hold", "completed", "cancelled"] | None = None
+    # Explicit null clears the customer link (same-org validated server-side).
+    customer_id: uuid.UUID | None = None
+    start_date: date | None = None
+    due_date: date | None = None
+
+    @model_validator(mode="after")
+    def _require_change(self):
+        if not self.model_fields_set:
+            raise ValueError("Provide at least one field to update.")
+        return self
 
 
 class ProjectMemberOut(_Base):
@@ -104,7 +137,7 @@ class NoteOut(_Base):
     created_at: datetime
 
 
-class NoteCreateIn(_Base):
+class NoteCreateIn(_In):
     body: str = Field(min_length=1, max_length=4000)
 
     @model_validator(mode="after")
@@ -139,7 +172,7 @@ class UserNoticeOut(_Base):
     in_reply_to_id: uuid.UUID | None = None
 
 
-class NoticeReplyIn(_Base):
+class NoticeReplyIn(_In):
     body: str = Field(min_length=1, max_length=8000)
 
     @model_validator(mode="after")
@@ -149,7 +182,7 @@ class NoticeReplyIn(_Base):
         return self
 
 
-class NoticeSendIn(_Base):
+class NoticeSendIn(_In):
     kind: Literal["notice", "letter"] = "letter"
     title: str = Field(min_length=2, max_length=255)
     body: str = Field(min_length=2, max_length=8000)

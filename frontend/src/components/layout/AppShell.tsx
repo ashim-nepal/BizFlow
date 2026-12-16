@@ -1,12 +1,16 @@
 import {
   FolderKanban,
+  History,
   Home,
   Inbox,
   LayoutDashboard,
   ListTodo,
   LogOut,
   Receipt,
+  Settings,
   ShieldCheck,
+  Users,
+  UsersRound,
 } from "lucide-react";
 import type { ReactNode } from "react";
 import { useState } from "react";
@@ -32,9 +36,13 @@ const NAV_ITEMS = [
   { to: "/", label: "Home", icon: Home, end: true },
   { to: "/dashboard", label: "Dashboard", icon: LayoutDashboard, end: false },
   { to: "/tasks", label: "Tasks", icon: ListTodo, end: false },
+  { to: "/projects", label: "Projects", icon: FolderKanban, end: false },
+  { to: "/customers", label: "Customers", icon: Users, end: false },
   { to: "/invoices", label: "Invoices", icon: Receipt, end: false },
   { to: "/inbox", label: "Inbox", icon: Inbox, end: false, badge: true },
-  { to: "/projects", label: "Projects", icon: FolderKanban, end: false },
+  { to: "/team", label: "Team", icon: UsersRound, end: false },
+  { to: "/activity", label: "Activity", icon: History, end: false },
+  { to: "/settings", label: "Settings", icon: Settings, end: false },
 ];
 
 function initials(name: string): string {
@@ -176,8 +184,8 @@ export function AppShell({ children, title, subtitle, actions }: AppShellProps) 
   };
 
   return (
-    <div className="min-h-screen bg-slate-50">
-      <header className="sticky top-0 z-40 border-b border-slate-200 bg-white/90 backdrop-blur">
+    <div className="min-h-screen bg-slate-50" style={{ paddingTop: "var(--demo-banner-h, 0px)" }}>
+      <header className="sticky top-[var(--demo-banner-h,0px)] z-40 border-b border-slate-200 bg-white/90 backdrop-blur">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
           <div className="flex items-center gap-6">
             <Link to="/" aria-label={`${env.appName} home`} className="shrink-0">
@@ -257,7 +265,7 @@ export function AppShell({ children, title, subtitle, actions }: AppShellProps) 
         {!onAdminRoute && (
           <div className="mx-auto max-w-6xl px-4 pb-3 sm:px-6">
             <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-1.5 card-shadow">
-              <nav className="flex gap-1 overflow-x-auto" aria-label="Primary">
+              <nav className="nice-scroll flex gap-1 overflow-x-auto" aria-label="Primary">
                 {NAV_ITEMS.map((item) => (
                   <NavLink
                     key={item.to}

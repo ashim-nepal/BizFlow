@@ -57,6 +57,9 @@ const REASON_MESSAGES: Record<string, { variant: "success" | "info"; text: strin
   reset: { variant: "success", text: "Password updated. Sign in with your new password." },
   demo_expired: { variant: "info", text: "Your demo session expired. Start a fresh one any time." },
   logout: { variant: "info", text: "You've been signed out securely." },
+  deleted: { variant: "info", text: "Your account has been deleted. Thanks for trying BizFlow." },
+  "session-revoked": { variant: "info", text: "That session was revoked. Sign in again to continue." },
+  "invite-accepted": { variant: "success", text: "Welcome aboard — you joined the workspace." },
 };
 
 export function LoginPage() {
