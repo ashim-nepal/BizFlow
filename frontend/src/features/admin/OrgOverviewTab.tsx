@@ -5,10 +5,10 @@ import {
   FileWarning,
   ListTodo,
   ReceiptText,
+  RotateCw,
   Users,
 } from "lucide-react";
-import { useEffect, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import {
   Bar,
   BarChart,
@@ -22,11 +22,14 @@ import {
 import { PageLoading } from "@/components/layout/AppShell";
 import { Alert } from "@/components/ui/Alert";
 import { Badge } from "@/components/ui/Badge";
+import { Button } from "@/components/ui/Button";
 import { Card, CardDescription, CardTitle } from "@/components/ui/Card";
+import { DueDateText } from "@/components/ui/DueDate";
 import { Select } from "@/components/ui/Select";
 import { useMe } from "@/features/auth/hooks";
 import { CreateOrganization } from "@/features/workspace/CreateOrganization";
-import { api, getOrganizationId, setOrganizationId } from "@/lib/api";
+import { useActiveOrganizationId, useWorkspace } from "@/features/workspace/WorkspaceContext";
+import { api } from "@/lib/api";
 import { ApiError } from "@/lib/errors";
 import type { DashboardSummary } from "@/lib/types";
 
@@ -156,9 +159,7 @@ function TaskListCard({
             >
               <span className="min-w-0 text-sm text-slate-800">{item.title}</span>
               <span className="flex shrink-0 items-center gap-2 text-xs text-slate-500">
-                {item.due_date && (
-                  <span>{new Date(`${item.due_date}T00:00:00`).toLocaleDateString()}</span>
-                )}
+                {item.due_date && <DueDateText date={item.due_date} status={item.status} />}
                 <Badge variant="neutral">{item.status}</Badge>
               </span>
             </li>
@@ -170,50 +171,38 @@ function TaskListCard({
 }
 
 /**
- * Platform-admin Overview (T-275/T-337): graphical dashboard for the
- * selected workspace the admin belongs to, selected via the workspace
- * selector (shared `X-Organization-Id` store with the rest of the app).
- * Superadmins keep the platform-wide OverviewTab instead.
+ * Workspace dashboard (T-275/T-337, T-355): graphical dashboard for the
+ * selected workspace. Platform admins follow the shared workspace selection
+ * (AppShell switcher / context); superadmins may pin any workspace via
+ * `fixedOrganizationId` (OverviewTab scope picker). The query is keyed by
+ * workspace so switching swaps data cleanly, and Refresh refetches on demand.
  */
-export function OrgOverviewTab() {
+export function OrgOverviewTab({ fixedOrganizationId }: { fixedOrganizationId?: string } = {}) {
   const { data: me } = useMe();
-  const queryClient = useQueryClient();
+  const { setSelectedOrganizationId } = useWorkspace();
+  const contextOrgId = useActiveOrganizationId();
   const memberships = me?.memberships ?? [];
-  const [overrideId, setOverrideId] = useState<string | null>(null);
 
-  // Effective selection: explicit switch > stored org > first membership.
-  const wantedId = overrideId ?? getOrganizationId();
   const selectedId =
-    memberships.find((m) => m.organization_id === wantedId)?.organization_id ??
-    memberships[0]?.organization_id ??
-    null;
+    fixedOrganizationId ?? contextOrgId ?? memberships[0]?.organization_id ?? null;
 
-  // Keep the shared X-Organization-Id store aligned with the derivation.
-  useEffect(() => {
-    if (selectedId && getOrganizationId() !== selectedId) {
-      setOrganizationId(selectedId);
-    }
-  }, [selectedId]);
-
-  const { data, isLoading, isError, error } = useQuery({
-    queryKey: ["dashboard"],
+  const { data, isLoading, isFetching, isError, error, refetch } = useQuery({
+    queryKey: ["dashboard", selectedId ?? ""],
     queryFn: async () => {
       const { data } = await api.get<DashboardSummary>("/dashboard", { silentError: true });
       return data;
     },
-    enabled: memberships.length > 0,
+    enabled: Boolean(selectedId),
     retry: false,
   });
 
   const switchWorkspace = (organizationId: string) => {
-    setOverrideId(organizationId);
-    setOrganizationId(organizationId);
-    void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+    setSelectedOrganizationId(organizationId);
   };
 
   if (!me) return <PageLoading />;
 
-  if (memberships.length === 0) {
+  if (!fixedOrganizationId && memberships.length === 0) {
     return (
       <div className="mx-auto max-w-xl space-y-4">
         <Card>
@@ -253,20 +242,31 @@ export function OrgOverviewTab() {
             Workspace dashboard · updated {relativeTime(data.generated_at)}
           </p>
         </div>
-        {memberships.length > 1 && (
-          <Select
-            label="Workspace"
-            value={selectedId ?? data.organization_id}
-            onChange={(event) => switchWorkspace(event.target.value)}
-            containerClassName="w-64"
+        <div className="flex flex-wrap items-end gap-3">
+          {!fixedOrganizationId && memberships.length > 1 && (
+            <Select
+              label="Workspace"
+              value={selectedId ?? data.organization_id}
+              onChange={(event) => switchWorkspace(event.target.value)}
+              containerClassName="w-64"
+            >
+              {memberships.map((membership) => (
+                <option key={membership.organization_id} value={membership.organization_id}>
+                  {membership.organization_name}
+                </option>
+              ))}
+            </Select>
+          )}
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void refetch()}
+            loading={isFetching}
+            icon={<RotateCw className="size-3.5" aria-hidden />}
           >
-            {memberships.map((membership) => (
-              <option key={membership.organization_id} value={membership.organization_id}>
-                {membership.organization_name}
-              </option>
-            ))}
-          </Select>
-        )}
+            Refresh
+          </Button>
+        </div>
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">

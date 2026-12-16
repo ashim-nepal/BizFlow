@@ -1,21 +1,34 @@
-import { ArrowRight, Building2, ShieldCheck, Sparkles } from "lucide-react";
+import {
+  ArrowDownRight,
+  ArrowRight,
+  Building2,
+  FolderKanban,
+  Inbox,
+  ListTodo,
+  Receipt,
+  ShieldCheck,
+  Sparkles,
+} from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
-import { useQueryClient } from "@tanstack/react-query";
 
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardDescription, CardTitle } from "@/components/ui/Card";
 import { AppShell } from "@/components/layout/AppShell";
 import { useMe } from "@/features/auth/hooks";
+import { useUnreadCount } from "@/features/notices/hooks";
 import { CreateOrganization } from "@/features/workspace/CreateOrganization";
-import { setOrganizationId } from "@/lib/api";
+import { useMyDashboard } from "@/features/workspace/hooks";
+import { useWorkspace } from "@/features/workspace/WorkspaceContext";
 import { usePageTitle } from "@/lib/usePageTitle";
 
 export function WorkspaceHome() {
   usePageTitle("Workspace — BizFlow");
   const { data } = useMe();
+  const myDashboard = useMyDashboard();
+  const unread = useUnreadCount();
+  const { setSelectedOrganizationId } = useWorkspace();
   const navigate = useNavigate();
-  const queryClient = useQueryClient();
   const user = data?.user;
   const org = data?.active_organization;
   const memberships = data?.memberships ?? [];
@@ -24,8 +37,7 @@ export function WorkspaceHome() {
     user?.platform_role === "superadmin" || user?.platform_role === "admin";
 
   const openDashboard = (organizationId: string) => {
-    setOrganizationId(organizationId);
-    void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+    setSelectedOrganizationId(organizationId);
     navigate("/dashboard");
   };
 
@@ -42,8 +54,9 @@ export function WorkspaceHome() {
               Welcome back, {user?.full_name.split(" ")[0] ?? "there"}.
             </h1>
             <p className="mt-2 max-w-xl text-sm leading-relaxed text-slate-300">
-              Your BizFlow workspace is ready. The CRM, project and invoicing modules are coming
-              online next — your account, sessions and security settings are already live.
+              Your BizFlow workspace is ready. Track your tasks, read letters and notices from
+              your team, and follow project progress — your account, sessions and security
+              settings are already live.
             </p>
             <div className="mt-5 flex flex-wrap gap-3">
               {(isSuperadmin || user?.platform_role === "admin") && (
@@ -65,6 +78,24 @@ export function WorkspaceHome() {
                   Dashboard
                 </Button>
               </Link>
+              <Link to="/tasks">
+                <Button
+                  variant="outline"
+                  className="border-white/15 bg-white/5 text-white hover:border-white/30 hover:bg-white/10"
+                  icon={<ListTodo className="size-4 text-brand-300" aria-hidden />}
+                >
+                  My tasks
+                </Button>
+              </Link>
+              <Link to="/inbox">
+                <Button
+                  variant="outline"
+                  className="border-white/15 bg-white/5 text-white hover:border-white/30 hover:bg-white/10"
+                  icon={<Inbox className="size-4 text-brand-300" aria-hidden />}
+                >
+                  Inbox
+                </Button>
+              </Link>
             </div>
           </div>
           <img
@@ -74,6 +105,64 @@ export function WorkspaceHome() {
           />
         </div>
       </section>
+
+      {myDashboard.data && (
+        <section className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4" aria-label="At a glance">
+          {[
+            {
+              label: "Open tasks",
+              value: myDashboard.data.my_tasks_open,
+              hint: "assigned to you",
+              to: "/tasks",
+              icon: ListTodo,
+              tone: "bg-brand-50 text-brand-600",
+            },
+            {
+              label: "Overdue",
+              value: myDashboard.data.my_tasks_overdue,
+              hint: "past due date",
+              to: "/tasks",
+              icon: ArrowDownRight,
+              tone: "bg-rose-50 text-rose-600",
+            },
+            {
+              label: "Unread notices",
+              value: unread.data?.count ?? myDashboard.data.unread_notices,
+              hint: "in your inbox",
+              to: "/inbox",
+              icon: Inbox,
+              tone: "bg-violet-50 text-violet-600",
+            },
+            {
+              label: "My projects",
+              value: myDashboard.data.my_projects_count,
+              hint: `of ${myDashboard.data.workspace_projects_total} in workspace`,
+              to: "/projects",
+              icon: FolderKanban,
+              tone: "bg-cyan-50 text-cyan-600",
+            },
+          ].map((s) => (
+            <Link key={s.label} to={s.to}>
+              <Card className="h-full transition-all hover:-translate-y-0.5 hover:border-brand-300 hover:shadow-md">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <p className="text-xs font-semibold tracking-wide text-slate-500 uppercase">
+                      {s.label}
+                    </p>
+                    <p className="mt-2 text-3xl font-bold tracking-tight text-slate-900 tabular-nums">
+                      {s.value}
+                    </p>
+                    <p className="mt-1 text-xs text-slate-400">{s.hint}</p>
+                  </div>
+                  <span className={`flex size-9 shrink-0 items-center justify-center rounded-lg ${s.tone}`}>
+                    <s.icon className="size-4" aria-hidden />
+                  </span>
+                </div>
+              </Card>
+            </Link>
+          ))}
+        </section>
+      )}
 
       <section className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <Card>
@@ -134,11 +223,32 @@ export function WorkspaceHome() {
           <div className="flex size-10 items-center justify-center rounded-lg bg-violet-50">
             <ArrowRight className="size-5 text-violet-600" aria-hidden />
           </div>
-          <CardTitle className="mt-4">What's next</CardTitle>
+          <CardTitle className="mt-4">Jump back in</CardTitle>
           <CardDescription>
-            Customers, projects, tasks, invoices and activity feeds land with the next build
-            phases.
+            Pick up where you left off — your personal work lives in tasks, inbox and projects.
           </CardDescription>
+          <div className="mt-4 flex flex-wrap gap-2">
+            <Link to="/tasks">
+              <Button variant="outline" size="sm" icon={<ListTodo className="size-3.5" aria-hidden />}>
+                Tasks
+              </Button>
+            </Link>
+            <Link to="/inbox">
+              <Button variant="outline" size="sm" icon={<Inbox className="size-3.5" aria-hidden />}>
+                Inbox
+              </Button>
+            </Link>
+            <Link to="/projects">
+              <Button variant="outline" size="sm" icon={<Building2 className="size-3.5" aria-hidden />}>
+                Projects
+              </Button>
+            </Link>
+            <Link to="/invoices">
+              <Button variant="outline" size="sm" icon={<Receipt className="size-3.5" aria-hidden />}>
+                Invoices
+              </Button>
+            </Link>
+          </div>
         </Card>
       </section>
 

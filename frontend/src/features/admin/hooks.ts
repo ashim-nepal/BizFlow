@@ -343,12 +343,15 @@ export function useCreateAdminCustomer() {
   });
 }
 
-export function useAdminProjects(orgId?: string) {
+export function useAdminProjects(orgId?: string, adminUserId?: string) {
   return useQuery({
-    queryKey: ["admin", "projects", orgId ?? ""],
+    queryKey: ["admin", "projects", orgId ?? "", adminUserId ?? ""],
     queryFn: async () => {
       const { data } = await api.get<import("@/lib/types").AdminProject[]>("/admin/projects", {
-        params: orgId ? { organization_id: orgId } : undefined,
+        params: {
+          organization_id: orgId || undefined,
+          admin_user_id: adminUserId || undefined,
+        },
       });
       return data;
     },
@@ -450,12 +453,16 @@ export function useRemoveAdminOrgMember() {
   });
 }
 
-export function useAdminTasks(orgId?: string) {
+export function useAdminTasks(orgId?: string, projectId?: string, adminUserId?: string) {
   return useQuery({
-    queryKey: ["admin", "tasks", orgId ?? ""],
+    queryKey: ["admin", "tasks", orgId ?? "", projectId ?? "", adminUserId ?? ""],
     queryFn: async () => {
       const { data } = await api.get<import("@/lib/types").AdminTask[]>("/admin/tasks", {
-        params: orgId ? { organization_id: orgId } : undefined,
+        params: {
+          organization_id: orgId || undefined,
+          project_id: projectId || undefined,
+          admin_user_id: adminUserId || undefined,
+        },
       });
       return data;
     },
@@ -484,14 +491,29 @@ export function useUpdateAdminTask() {
   });
 }
 
-export function useAdminNotices(orgId?: string) {
+export function useAdminNotices(orgId?: string, box: "all" | "sent" | "received" = "all") {
   return useQuery({
-    queryKey: ["admin", "notices", orgId ?? ""],
+    queryKey: ["admin", "notices", orgId ?? "", box],
     queryFn: async () => {
       const { data } = await api.get<import("@/lib/types").AdminNotice[]>("/admin/notices", {
-        params: orgId ? { organization_id: orgId } : undefined,
+        params: { ...(orgId ? { organization_id: orgId } : {}), box },
       });
       return data;
+    },
+  });
+}
+
+/** Mark an admin's personal copy of a received notice as read (shared inbox). */
+export function useMarkAdminNoticeRead() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: string) => {
+      const { data } = await api.post<import("@/lib/types").UserNotice>(`/notices/${id}/read`);
+      return data;
+    },
+    onSuccess: () => {
+      invalidateAdmin(qc);
+      void qc.invalidateQueries({ queryKey: ["workflow", "notices"] });
     },
   });
 }
@@ -504,5 +526,109 @@ export function useCreateAdminNotice() {
       return data;
     },
     onSuccess: () => invalidateAdmin(qc),
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Admin billing / collections (T-358)
+// ---------------------------------------------------------------------------
+
+export interface AdminBillingParams {
+  organization_id?: string;
+  admin_user_id?: string;
+  project_id?: string;
+  status?: string;
+  sort?: string;
+  q?: string;
+}
+
+export function useAdminCollections(params: AdminBillingParams = {}) {
+  return useQuery({
+    queryKey: ["admin", "billing-collections", params],
+    queryFn: async () => {
+      const { data } = await api.get<import("@/lib/types").AdminCollections>(
+        "/admin/billing/collections",
+        {
+          params: {
+            organization_id: params.organization_id || undefined,
+            admin_user_id: params.admin_user_id || undefined,
+            project_id: params.project_id || undefined,
+          },
+        },
+      );
+      return data;
+    },
+  });
+}
+
+export function useAdminInvoices(params: AdminBillingParams = {}) {
+  return useQuery({
+    queryKey: ["admin", "billing-invoices", params],
+    queryFn: async () => {
+      const { data } = await api.get<import("@/lib/types").AdminInvoice[]>("/admin/billing/invoices", {
+        params: {
+          organization_id: params.organization_id || undefined,
+          admin_user_id: params.admin_user_id || undefined,
+          project_id: params.project_id || undefined,
+          status: params.status || undefined,
+          sort: params.sort || undefined,
+          q: params.q || undefined,
+        },
+      });
+      return data;
+    },
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useAdminInvoice(id: string | null) {
+  return useQuery({
+    queryKey: ["admin", "billing-invoice", id ?? ""],
+    queryFn: async () => {
+      const { data } = await api.get<import("@/lib/types").AdminInvoiceDetail>(
+        `/admin/billing/invoices/${id}`,
+      );
+      return data;
+    },
+    enabled: Boolean(id),
+  });
+}
+
+export function useUpdateAdminInvoice() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: { id: string; values: Record<string, unknown> }) => {
+      const { data } = await api.patch<import("@/lib/types").AdminInvoice>(
+        `/admin/billing/invoices/${input.id}`,
+        input.values,
+      );
+      return data;
+    },
+    onSuccess: () => {
+      invalidateAdmin(qc);
+      // Member dashboards count pending/overdue invoices — refresh them too.
+      void qc.invalidateQueries({ queryKey: ["dashboard"] });
+      void qc.invalidateQueries({ queryKey: ["workflow", "dashboard"] });
+      void qc.invalidateQueries({ queryKey: ["billing"] });
+    },
+  });
+}
+
+/** Permanent delete of a VOID invoice — superadmin only (T-362). */
+export function useDeleteAdminInvoice() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: string) => {
+      const { data } = await api.delete<{ ok: boolean; deleted: string }>(
+        `/admin/billing/invoices/${id}`,
+      );
+      return data;
+    },
+    onSuccess: () => {
+      invalidateAdmin(qc);
+      void qc.invalidateQueries({ queryKey: ["billing"] });
+      void qc.invalidateQueries({ queryKey: ["dashboard"] });
+      void qc.invalidateQueries({ queryKey: ["workflow", "dashboard"] });
+    },
   });
 }

@@ -6,9 +6,11 @@ letters/notices to users/workspaces/projects.
 """
 
 import uuid
+from typing import Literal
 
 from fastapi import APIRouter, Depends, Query, Request, status
-from sqlalchemy import delete, func, or_, select, update
+from sqlalchemy import and_, delete, func, or_, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.deps import actor_org_ids, get_current_user, require_platform_admin, require_superadmin
@@ -44,6 +46,7 @@ from app.schemas.admin_management import (
 )
 from app.schemas.admin import AdminOrgMemberOut
 from app.services.audit import write_audit
+from app.services.notifications import notify_task_status_change
 
 router = APIRouter(prefix="/admin", tags=["admin-management"], dependencies=[Depends(require_platform_admin)])
 
@@ -51,6 +54,24 @@ router = APIRouter(prefix="/admin", tags=["admin-management"], dependencies=[Dep
 def _scoped_org_ids(db: Session, actor: User) -> list[uuid.UUID] | None:
     ids = actor_org_ids(db, actor)
     return None if ids is None else list(ids)
+
+
+def _scoped_org_ids_for(
+    db: Session, actor: User, admin_user_id: uuid.UUID | None
+) -> list[uuid.UUID] | None:
+    """Actor scope, optionally narrowed to one admin user's workspaces (T-365)."""
+    scoped = _scoped_org_ids(db, actor)
+    if admin_user_id is None:
+        return scoped
+    target = db.get(User, admin_user_id)
+    if target is None:
+        raise NotFoundError("ADMIN_USER_NOT_FOUND", "That admin user was not found.")
+    target_ids = actor_org_ids(db, target)
+    if target_ids is None:  # target is a superadmin → every workspace
+        return scoped
+    if scoped is None:
+        return list(target_ids)
+    return [o for o in target_ids if o in scoped]
 
 
 def _require_org_scope(db: Session, actor: User, organization_id: uuid.UUID) -> Organization:
@@ -120,7 +141,9 @@ def _task_out(db: Session, task: Task) -> AdminTaskOut:
         status=task.status,
         priority=task.priority,
         due_date=task.due_date,
+        completed_at=task.completed_at,
         created_at=task.created_at,
+        updated_at=task.updated_at,
     )
 
 
@@ -186,14 +209,17 @@ def create_customer(
 @router.get("/projects", response_model=list[AdminProjectOut])
 def list_projects(
     organization_id: uuid.UUID | None = Query(default=None),
+    admin_user_id: uuid.UUID | None = Query(default=None),
     q: str | None = Query(default=None, max_length=100),
     db: Session = Depends(get_db),
     actor: User = Depends(require_platform_admin),
 ):
-    scoped = _scoped_org_ids(db, actor)
+    scoped = _scoped_org_ids_for(db, actor, admin_user_id)
     conditions = []
     if organization_id is not None:
         _require_org_scope(db, actor, organization_id)
+        if scoped is not None and organization_id not in scoped:
+            return []
         conditions.append(Project.organization_id == organization_id)
     elif scoped is not None:
         if not scoped:
@@ -370,15 +396,18 @@ def assign_project_member(
 @router.get("/tasks", response_model=list[AdminTaskOut])
 def list_tasks(
     organization_id: uuid.UUID | None = Query(default=None),
+    admin_user_id: uuid.UUID | None = Query(default=None),
     project_id: uuid.UUID | None = Query(default=None),
     q: str | None = Query(default=None, max_length=100),
     db: Session = Depends(get_db),
     actor: User = Depends(require_platform_admin),
 ):
-    scoped = _scoped_org_ids(db, actor)
+    scoped = _scoped_org_ids_for(db, actor, admin_user_id)
     conditions = []
     if organization_id is not None:
         _require_org_scope(db, actor, organization_id)
+        if scoped is not None and organization_id not in scoped:
+            return []
         conditions.append(Task.organization_id == organization_id)
     elif scoped is not None:
         if not scoped:
@@ -439,6 +468,7 @@ def update_task(
     _require_org_scope(db, actor, task.organization_id)
     data = payload.model_dump(exclude_unset=True)
     clear_assignee = data.pop("clear_assignee", False)
+    old_status = task.status
     if "project_id" in data and data["project_id"] is not None:
         project = db.get(Project, data["project_id"])
         if project is None or project.organization_id != task.organization_id:
@@ -454,6 +484,7 @@ def update_task(
     if task.status != "done":
         task.completed_at = None
     write_audit(db, action="ADMIN_TASK_UPDATED", actor_user_id=actor.id, organization_id=task.organization_id, target_type="task", target_id=task.id, metadata={"fields": list(data.keys()) + (["assignee_id"] if clear_assignee else [])})
+    notify_task_status_change(db, task=task, actor=actor, old_status=old_status, new_status=task.status)
     db.commit()
     db.refresh(task)
     return _task_out(db, task)
@@ -481,6 +512,12 @@ def _resolve_notice_recipients(db: Session, actor: User, payload: AdminNoticeCre
         if actor.platform_role != "superadmin":
             raise ForbiddenError("INSUFFICIENT_ROLE", "Only superadmins can send to all users.")
         ids = db.execute(select(User.id).where(User.is_active.is_(True))).scalars().all()
+    elif payload.audience_type == "all_admins":
+        if actor.platform_role != "superadmin":
+            raise ForbiddenError("INSUFFICIENT_ROLE", "Only superadmins can send to all admins.")
+        ids = db.execute(
+            select(User.id).where(User.is_active.is_(True), User.platform_role == "admin")
+        ).scalars().all()
     elif payload.audience_type == "workspace":
         if org_id is None:
             raise ValidationAppError("Select a workspace.")
@@ -513,25 +550,51 @@ def _resolve_notice_recipients(db: Session, actor: User, payload: AdminNoticeCre
 @router.get("/notices", response_model=list[AdminNoticeOut])
 def list_notices(
     organization_id: uuid.UUID | None = Query(default=None),
+    box: Literal["all", "sent", "received"] = Query(default="all"),
     limit: int = Query(default=50, ge=1, le=200),
     db: Session = Depends(get_db),
     actor: User = Depends(require_platform_admin),
 ):
     scoped = _scoped_org_ids(db, actor)
-    conditions = []
+    sent_cond = Notice.created_by == actor.id
+    received_cond = (
+        select(NoticeRecipient.id)
+        .where(
+            NoticeRecipient.notice_id == Notice.id,
+            NoticeRecipient.user_id == actor.id,
+        )
+        .exists()
+    )
+    if box == "sent":
+        cond = sent_cond
+    elif box == "received":
+        cond = received_cond
+    elif scoped is None:
+        cond = None  # superadmin "all": full platform log
+    else:
+        cond = or_(sent_cond, received_cond, Notice.organization_id.in_(scoped))
     if organization_id is not None:
         _require_org_scope(db, actor, organization_id)
-        conditions.append(Notice.organization_id == organization_id)
-    elif scoped is not None:
-        conditions.append(or_(Notice.organization_id.in_(scoped), Notice.created_by == actor.id))
-    rows = db.execute(select(Notice).where(*conditions).order_by(Notice.created_at.desc()).limit(limit)).scalars().all()
+        org_cond = Notice.organization_id == organization_id
+        cond = org_cond if cond is None else and_(cond, org_cond)
+    stmt = select(Notice)
+    if cond is not None:
+        stmt = stmt.where(cond)
+    rows = db.execute(stmt.order_by(Notice.created_at.desc()).limit(limit)).scalars().all()
     out = []
     for n in rows:
         org = db.get(Organization, n.organization_id) if n.organization_id else None
         project = db.get(Project, n.project_id) if n.project_id else None
         creator = db.get(User, n.created_by) if n.created_by else None
         count = int(db.execute(select(func.count()).select_from(NoticeRecipient).where(NoticeRecipient.notice_id == n.id)).scalar_one())
-        out.append(AdminNoticeOut(id=n.id, organization_id=n.organization_id, organization_name=org.name if org else None, project_id=n.project_id, project_name=project.name if project else None, kind=n.kind, title=n.title, body=n.body, audience_type=n.audience_type, recipient_count=count, created_by_email=creator.email if creator else None, created_at=n.created_at))
+        read_count = int(db.execute(select(func.count()).select_from(NoticeRecipient).where(NoticeRecipient.notice_id == n.id, NoticeRecipient.read_at.is_not(None))).scalar_one())
+        my_recipient = db.execute(
+            select(NoticeRecipient).where(
+                NoticeRecipient.notice_id == n.id,
+                NoticeRecipient.user_id == actor.id,
+            )
+        ).scalars().first()
+        out.append(AdminNoticeOut(id=n.id, organization_id=n.organization_id, organization_name=org.name if org else None, project_id=n.project_id, project_name=project.name if project else None, kind=n.kind, title=n.title, body=n.body, audience_type=n.audience_type, recipient_count=count, read_count=read_count, created_by_email=creator.email if creator else None, from_name=creator.full_name if creator else None, read_at=my_recipient.read_at if my_recipient else None, created_at=n.created_at))
     return out
 
 

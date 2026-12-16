@@ -222,6 +222,7 @@ export interface AdminOrgList {
 
 export interface AdminOrgQuery {
   q?: string;
+  admin_user_id?: string;
   page?: number;
   page_size?: number;
 }
@@ -456,7 +457,9 @@ export interface OrgMember {
     status: string;
     priority: string;
     due_date: string | null;
+    completed_at: string | null;
     created_at: string;
+    updated_at: string | null;
   }
 
   export interface AdminNotice {
@@ -470,6 +473,296 @@ export interface OrgMember {
     body: string;
     audience_type: string;
     recipient_count: number;
+    read_count: number;
     created_by_email: string | null;
+    from_name: string | null;
+    read_at: string | null;
     created_at: string;
   }
+
+// --------------------------------------------------------------------------
+// Member workflow portal (T-345 – T-349)
+// --------------------------------------------------------------------------
+
+export interface UserTask {
+  id: string;
+  organization_id: string;
+  project_id: string | null;
+  project_name: string | null;
+  assignee_id: string | null;
+  assignee_name: string | null;
+  title: string;
+  description: string | null;
+  status: string;
+  priority: string;
+  due_date: string | null;
+  completed_at: string | null;
+  created_at: string;
+  updated_at: string | null;
+}
+
+export interface TaskDetail extends UserTask {
+  note_count: number;
+}
+
+export interface TaskQuery {
+  scope?: "mine" | "projects" | "workspace";
+  status?: string;
+  q?: string;
+}
+
+export interface UserProject {
+  id: string;
+  organization_id: string;
+  name: string;
+  description: string | null;
+  status: string;
+  start_date: string | null;
+  due_date: string | null;
+  created_at: string;
+  task_count: number;
+  tasks_done: number;
+  member_count: number;
+  my_role: string | null;
+}
+
+export interface ProjectMember {
+  user_id: string;
+  email: string;
+  full_name: string;
+  role: string;
+}
+
+export interface TaskNote {
+  id: string;
+  task_id: string | null;
+  project_id: string | null;
+  body: string;
+  author_id: string | null;
+  author_name: string | null;
+  author_email: string | null;
+  created_at: string;
+}
+
+export interface UserNotice {
+  id: string;
+  kind: string;
+  title: string;
+  body: string;
+  audience_type: string;
+  organization_id: string | null;
+  organization_name: string | null;
+  project_id: string | null;
+  project_name: string | null;
+  from_user_id: string | null;
+  from_name: string | null;
+  from_email: string | null;
+  recipient_count: number;
+  read_count: number | null;
+  created_at: string;
+  read_at: string | null;
+  in_reply_to_id: string | null;
+}
+
+export interface NoticeQuery {
+  box?: "inbox" | "sent";
+  unread?: boolean;
+}
+
+export interface NoticeSendInput {
+  kind: "notice" | "letter";
+  title: string;
+  body: string;
+  audience_type: "workspace" | "project" | "selected_users";
+  project_id?: string | null;
+  user_ids?: string[];
+}
+
+export interface UnreadCount {
+  count: number;
+}
+
+export interface MyDashboardSummary {
+  organization_id: string;
+  organization_name: string;
+  generated_at: string;
+  my_tasks_total: number;
+  my_tasks_open: number;
+  my_tasks_done: number;
+  my_tasks_overdue: number;
+  my_tasks_due_soon: number;
+  my_task_status_distribution: DistributionItem[];
+  unread_notices: number;
+  recent_notices: UserNotice[];
+  due_soon_tasks: UserTask[];
+  overdue_tasks: UserTask[];
+  recent_notes: TaskNote[];
+  my_projects_count: number;
+  workspace_projects_total: number;
+}
+
+// --------------------------------------------------------------------------
+// Billing: customers, invoices, payments, collections (T-254, T-350)
+// Money fields arrive as Decimal strings ("250.50") — format via Number().
+// --------------------------------------------------------------------------
+
+export interface Customer {
+  id: string;
+  organization_id: string;
+  name: string;
+  email: string | null;
+  phone: string | null;
+  company: string | null;
+  notes: string | null;
+  created_at: string;
+}
+
+export interface CustomerCreateInput {
+  name: string;
+  email?: string | null;
+  phone?: string | null;
+  company?: string | null;
+  notes?: string | null;
+}
+
+export interface InvoiceItem {
+  id: string;
+  description: string;
+  quantity: string;
+  unit_price: string;
+  line_total: string;
+  sort_order: number;
+}
+
+export interface Invoice {
+  id: string;
+  organization_id: string;
+  customer_id: string;
+  customer_name: string | null;
+  project_id: string | null;
+  project_name: string | null;
+  invoice_number: string;
+  issue_date: string;
+  due_date: string | null;
+  status: string;
+  currency: string;
+  subtotal: string;
+  total: string;
+  amount_paid: string;
+  balance: string;
+  notes: string | null;
+  created_by_email: string | null;
+  created_at: string;
+  updated_at: string | null;
+}
+
+export interface InvoiceStatusLog {
+  id: string;
+  from_status: string | null;
+  to_status: string;
+  actor_user_id: string | null;
+  actor_email: string | null;
+  actor_name: string | null;
+  note: string | null;
+  created_at: string;
+}
+
+export interface Payment {
+  id: string;
+  invoice_id: string;
+  amount: string;
+  method: string;
+  reference: string | null;
+  received_on: string;
+  notes: string | null;
+  created_at: string;
+  created_by_email: string | null;
+}
+
+export interface RecentPayment extends Payment {
+  invoice_number: string | null;
+  customer_name: string | null;
+}
+
+export interface InvoiceDetail extends Invoice {
+  items: InvoiceItem[];
+  payments: Payment[];
+  status_log: InvoiceStatusLog[];
+}
+
+export interface AdminInvoice extends Invoice {
+  organization_name: string | null;
+}
+
+export interface AdminInvoiceDetail extends AdminInvoice {
+  items: InvoiceItem[];
+  payments: Payment[];
+  status_log: InvoiceStatusLog[];
+}
+
+export interface InvoiceQuery {
+  status?: string;
+  customer_id?: string;
+  project_id?: string;
+  sort?: string;
+  q?: string;
+}
+
+export interface CurrencyCollection {
+  currency: string;
+  billed: string;
+  collected: string;
+  outstanding: string;
+  overdue_amount: string;
+  overdue_count: number;
+  open_count: number;
+}
+
+export interface CollectionsSummary {
+  generated_at: string;
+  by_currency: CurrencyCollection[];
+  recent_payments: RecentPayment[];
+}
+
+// --------------------------------------------------------------------------
+// Admin billing / collections (T-358)
+// --------------------------------------------------------------------------
+
+export interface OrgCollection {
+  organization_id: string;
+  organization_name: string | null;
+  currency: string;
+  billed: string;
+  collected: string;
+  outstanding: string;
+  overdue_amount: string;
+  overdue_count: number;
+  open_count: number;
+  invoice_count: number;
+}
+
+export interface ProjectCollection {
+  project_id: string | null;
+  project_name: string | null;
+  organization_id: string | null;
+  organization_name: string | null;
+  currency: string;
+  billed: string;
+  collected: string;
+  outstanding: string;
+  invoice_count: number;
+}
+
+export interface AdminRecentPayment extends RecentPayment {
+  organization_name: string | null;
+  project_name: string | null;
+}
+
+export interface AdminCollections {
+  generated_at: string;
+  scope_organization_count: number;
+  by_currency: CurrencyCollection[];
+  by_org: OrgCollection[];
+  by_project: ProjectCollection[];
+  recent_payments: AdminRecentPayment[];
+}

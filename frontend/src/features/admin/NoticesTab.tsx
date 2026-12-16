@@ -1,16 +1,20 @@
 ﻿import { useMemo, useState } from "react";
-import { Megaphone, Send } from "lucide-react";
+import { CheckCheck, Megaphone, Reply, Send } from "lucide-react";
 
 import { Alert } from "@/components/ui/Alert";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardDescription, CardTitle } from "@/components/ui/Card";
+import { Dialog } from "@/components/ui/Dialog";
 import { Input } from "@/components/ui/Input";
 import { Select } from "@/components/ui/Select";
 import { useToast } from "@/components/ui/toast-context";
 import { useMe } from "@/features/auth/hooks";
-import { useAdminNotices, useAdminOrganizations, useAdminProjects, useAdminUsers, useCreateAdminNotice } from "@/features/admin/hooks";
+import { useAdminNotices, useAdminOrganizations, useAdminProjects, useAdminUsers, useCreateAdminNotice, useMarkAdminNoticeRead } from "@/features/admin/hooks";
+import { useReplyNotice, useUnreadCount } from "@/features/notices/hooks";
 import { errorMessage } from "@/lib/errors";
+
+type NoticeBox = "all" | "sent" | "received";
 
 export function NoticesTab() {
   const { data: me } = useMe();
@@ -20,8 +24,14 @@ export function NoticesTab() {
   const orgs = useAdminOrganizations({ page: 1, page_size: 100 });
   const projects = useAdminProjects(orgId || undefined);
   const users = useAdminUsers({ page: 1, page_size: 100, is_active: true });
-  const notices = useAdminNotices(orgId || undefined);
+  const [box, setBox] = useState<NoticeBox>("all");
+  const notices = useAdminNotices(orgId || undefined, box);
+  const unread = useUnreadCount();
+  const markRead = useMarkAdminNoticeRead();
+  const replyNotice = useReplyNotice();
   const createNotice = useCreateAdminNotice();
+  const [replyTarget, setReplyTarget] = useState<{ id: string; title: string; body: string } | null>(null);
+  const [replyBody, setReplyBody] = useState("");
 
   const [kind, setKind] = useState("notice");
   const [audience, setAudience] = useState("workspace");
@@ -63,7 +73,7 @@ export function NoticesTab() {
     body.trim().length >= 2 &&
     (audience !== "selected_users" || selectedUserIds.length > 0) &&
     (audience !== "project" || Boolean(projectId)) &&
-    (audience === "all_users" || Boolean(effectiveOrg));
+    (audience === "all_users" || audience === "all_admins" || Boolean(effectiveOrg));
 
   const onSend = async () => {
     try {
@@ -72,13 +82,23 @@ export function NoticesTab() {
         title,
         body,
         audience_type: audience,
-        organization_id: audience === "all_users" ? undefined : (effectiveOrg || undefined),
+        organization_id: audience === "all_users" || audience === "all_admins" ? undefined : (effectiveOrg || undefined),
         project_id: audience === "project" ? (projectId || undefined) : undefined,
         user_ids: audience === "selected_users" ? selectedUserIds : [],
       });
       setTitle(""); setBody(""); setProjectId(""); setSelectedUserIds([]);
       const count = (res as { recipient_count?: number })?.recipient_count;
       toast.success(`${kind === "letter" ? "Letter" : "Notice"} sent${typeof count === "number" ? ` to ${count} recipient(s)` : ""}.`);
+    } catch (e) { toast.error(errorMessage(e)); }
+  };
+
+  const onSendReply = async () => {
+    if (!replyTarget || !replyBody.trim()) return;
+    try {
+      await replyNotice.mutateAsync({ noticeId: replyTarget.id, body: replyBody.trim() });
+      toast.success("Reply sent.");
+      setReplyBody("");
+      setReplyTarget(null);
     } catch (e) { toast.error(errorMessage(e)); }
   };
 
@@ -101,12 +121,13 @@ export function NoticesTab() {
               </Select>
               <Select label="Audience" value={audience} onChange={(e) => setAudience(e.target.value)}>
                 {isSuperadmin && <option value="all_users">All users</option>}
+                {isSuperadmin && <option value="all_admins">All admins only</option>}
                 <option value="workspace">All users in workspace</option>
                 <option value="project">Project users</option>
                 <option value="selected_users">Selected users</option>
               </Select>
             </div>
-            {audience !== "all_users" && (
+            {audience !== "all_users" && audience !== "all_admins" && (
               <Select label="Workspace" value={effectiveOrg} onChange={(e) => setOrgId(e.target.value)}>
                 {workspaceOptions.length === 0 && <option value="">No workspace available</option>}
                 {workspaceOptions.map((o: any) => <option key={o.id} value={o.id}>{o.name}</option>)}
@@ -127,7 +148,7 @@ export function NoticesTab() {
                   </button>
                 </div>
                 <Input label="" placeholder="Filter users..." value={userFilter} onChange={(e) => setUserFilter(e.target.value)} containerClassName="mb-2" />
-                <div className="max-h-52 overflow-auto rounded-lg border border-slate-200 p-2">
+                <div className="nice-scroll max-h-52 overflow-auto rounded-lg border border-slate-200 p-2">
                   {availableUsers.length === 0 && <p className="px-2 py-3 text-sm text-slate-400">No users found.</p>}
                   {availableUsers.map((u) => {
                     const checked = selectedUserIds.includes(u.id);
@@ -150,32 +171,166 @@ export function NoticesTab() {
             <Button onClick={onSend} loading={createNotice.isPending} disabled={!canSend} icon={<Send className="size-4" />}>
               Send {kind}
             </Button>
-            {!isSuperadmin && <Alert variant="info">Platform admins can send to workspaces/projects/users inside their own workspaces. "All users" is superadmin-only.</Alert>}
+            {!isSuperadmin && <Alert variant="info">Platform admins can send to workspaces/projects/users inside their own workspaces. "All users" and "All admins" are superadmin-only.</Alert>}
           </div>
         </Card>
 
         <Card>
           <div className="flex items-center justify-between gap-2">
-            <div><CardTitle>Recent notices</CardTitle><CardDescription>Latest messages you can see.</CardDescription></div>
-            <Badge variant="brand">{notices.data?.length ?? 0}</Badge>
+            <div>
+              <CardTitle>Messages</CardTitle>
+              <CardDescription>Sent and received notices in this workspace.</CardDescription>
+            </div>
+            <div className="flex items-center gap-2">
+              {(unread.data?.count ?? 0) > 0 && (
+                <Badge variant="danger">{unread.data?.count} unread</Badge>
+              )}
+              <Badge variant="brand">{notices.data?.length ?? 0}</Badge>
+            </div>
+          </div>
+          <div className="mt-3 flex gap-1 rounded-lg bg-slate-100 p-1">
+            {(
+              [
+                { id: "all", label: "All" },
+                { id: "sent", label: "Sent" },
+                { id: "received", label: "Received" },
+              ] as const
+            ).map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setBox(item.id)}
+                className={`flex-1 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
+                  box === item.id
+                    ? "bg-white text-slate-900 shadow-sm"
+                    : "text-slate-500 hover:text-slate-700"
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
           </div>
           <ul className="mt-3 space-y-2">
-            {(notices.data ?? []).map((n) => (
-              <li key={n.id} className="rounded-lg border border-slate-100 px-3 py-2">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="font-medium text-slate-800 flex items-center gap-2"><Megaphone className="size-4 text-slate-400" />{n.title}</p>
-                    <p className="mt-0.5 text-xs text-slate-500">{n.kind} · {n.audience_type.replace(/_/g, " ")} · {n.recipient_count} recipients{n.organization_name ? ` · ${n.organization_name}` : ""}</p>
+            {(notices.data ?? []).map((n) => {
+              const mineUnread = box === "received" && !n.read_at;
+              return (
+                <li
+                  key={n.id}
+                  className={`rounded-lg border px-3 py-2 ${
+                    mineUnread ? "border-brand-200 bg-brand-50/40" : "border-slate-100"
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="flex items-center gap-2 font-medium text-slate-800">
+                        <Megaphone className="size-4 shrink-0 text-slate-400" />
+                        {n.title}
+                        {mineUnread && <Badge variant="danger">new</Badge>}
+                      </p>
+                      <p className="mt-0.5 text-xs text-slate-500">
+                        {n.kind} · {n.audience_type.replace(/_/g, " ")} · {n.recipient_count}{" "}
+                        recipients{n.from_name ? ` · from ${n.from_name}` : ""}
+                        {n.organization_name ? ` · ${n.organization_name}` : ""}
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-2">
+                      {box !== "received" && (
+                        <span className="text-[11px] font-medium text-slate-500">
+                          read {n.read_count}/{n.recipient_count}
+                        </span>
+                      )}
+                      {box === "received" && n.read_at && (
+                        <span className="text-[11px] text-slate-400">
+                          read {new Date(n.read_at).toLocaleDateString()}
+                        </span>
+                      )}
+                      {mineUnread && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          loading={markRead.isPending}
+                          onClick={() =>
+                            markRead.mutate(n.id, {
+                              onError: (e) => toast.error(errorMessage(e)),
+                              onSuccess: () => toast.success("Marked as read."),
+                            })
+                          }
+                          icon={<CheckCheck className="size-3.5" aria-hidden />}
+                        >
+                          Mark read
+                        </Button>
+                      )}
+                      {box === "received" && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => setReplyTarget(n)}
+                          icon={<Reply className="size-3.5" aria-hidden />}
+                        >
+                          Reply
+                        </Button>
+                      )}
+                      <span className="text-[11px] text-slate-400">
+                        {new Date(n.created_at).toLocaleDateString()}
+                      </span>
+                    </div>
                   </div>
-                  <span className="shrink-0 text-[11px] text-slate-400">{new Date(n.created_at).toLocaleDateString()}</span>
-                </div>
-                <p className="mt-2 line-clamp-3 text-sm text-slate-600 whitespace-pre-wrap">{n.body}</p>
-              </li>
-            ))}
-            {(notices.data ?? []).length === 0 && <p className="py-6 text-center text-sm text-slate-400">No notices sent yet.</p>}
+                  <p className="mt-2 line-clamp-3 text-sm whitespace-pre-wrap text-slate-600">
+                    {n.body}
+                  </p>
+                </li>
+              );
+            })}
+            {(notices.data ?? []).length === 0 && (
+              <p className="py-6 text-center text-sm text-slate-400">
+                {box === "received" ? "Nothing received yet." : "No notices yet."}
+              </p>
+            )}
           </ul>
         </Card>
       </div>
+
+      <Dialog
+        open={Boolean(replyTarget)}
+        onClose={() => setReplyTarget(null)}
+        title="Reply"
+        description={replyTarget ? `Re: ${replyTarget.title}` : undefined}
+        size="lg"
+        footer={
+          <>
+            <Button variant="outline" onClick={() => setReplyTarget(null)}>
+              Cancel
+            </Button>
+            <Button
+              onClick={() => void onSendReply()}
+              loading={replyNotice.isPending}
+              disabled={!replyBody.trim()}
+              icon={<Send className="size-4" aria-hidden />}
+            >
+              Send reply
+            </Button>
+          </>
+        }
+      >
+        {replyTarget && (
+          <div className="space-y-3">
+            <blockquote className="line-clamp-3 rounded-lg border-l-4 border-brand-300 bg-slate-50 px-3 py-2 text-sm whitespace-pre-wrap text-slate-500">
+              {replyTarget.body}
+            </blockquote>
+            <label className="block">
+              <span className="mb-1.5 block text-sm font-medium text-slate-700">Your reply</span>
+              <textarea
+                value={replyBody}
+                onChange={(e) => setReplyBody(e.target.value)}
+                rows={5}
+                autoFocus
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100"
+                placeholder="Write your reply…"
+              />
+            </label>
+          </div>
+        )}
+      </Dialog>
     </div>
   );
 }

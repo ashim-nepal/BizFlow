@@ -429,7 +429,7 @@ function ManageUserDialog({
           {memberships.length === 0 && (
             <p className="text-xs text-slate-400">This user has no workspace memberships.</p>
           )}
-          <div className="max-h-44 space-y-1.5 overflow-y-auto">
+          <div className="nice-scroll max-h-44 space-y-1.5 overflow-y-auto">
             {memberships.map((membership) => (
               <div
                 key={membership.organization_id}
@@ -520,7 +520,7 @@ function ManageUserDialog({
           ) : (activity.data?.items.length ?? 0) === 0 ? (
             <p className="text-xs text-slate-400">No recorded activity in the last 90 days.</p>
           ) : (
-            <ul className="max-h-44 space-y-1.5 overflow-y-auto pr-1">
+            <ul className="nice-scroll max-h-44 space-y-1.5 overflow-y-auto pr-1">
               {activity.data?.items.map((entry) => (
                 <li key={entry.id} className="flex items-center justify-between gap-3 text-xs">
                   <span className="min-w-0 truncate text-slate-700">
@@ -729,7 +729,7 @@ export function UsersTab() {
       )}
 
       <Card padded={false} className="overflow-hidden">
-        <div className="overflow-x-auto">
+        <div className="nice-scroll overflow-x-auto">
           <table className="w-full min-w-[980px] text-left text-sm">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50/80 text-xs font-semibold tracking-wide text-slate-500 uppercase">

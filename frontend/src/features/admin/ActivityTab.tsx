@@ -131,7 +131,7 @@ export function ActivityTab() {
       )}
 
       <Card padded={false} className="overflow-hidden">
-        <div className="overflow-x-auto">
+        <div className="nice-scroll overflow-x-auto">
           <table className="w-full min-w-[900px] text-left text-sm">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50/80 text-xs font-semibold tracking-wide text-slate-500 uppercase">

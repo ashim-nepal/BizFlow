@@ -1064,6 +1064,7 @@ def provision_user(
 @router.get("/organizations", response_model=AdminOrgListOut, summary="List all workspaces")
 def list_organizations(
     q: str | None = Query(default=None, max_length=100),
+    admin_user_id: uuid.UUID | None = Query(default=None),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
     db: Session = Depends(get_db),
@@ -1076,6 +1077,20 @@ def list_organizations(
         if not org_ids:
             return AdminOrgListOut(items=[], total=0, page=page, page_size=page_size)
         conditions.append(Organization.id.in_(org_ids))
+    # Admin filter (T-366): only workspaces where the chosen admin is an
+    # active member (intersected with the actor scope above).
+    if admin_user_id is not None:
+        target = db.get(User, admin_user_id)
+        if target is None:
+            raise NotFoundError("ADMIN_USER_NOT_FOUND", "That admin user was not found.")
+        conditions.append(
+            Organization.id.in_(
+                select(Membership.organization_id).where(
+                    Membership.user_id == target.id,
+                    Membership.status == "active",
+                )
+            )
+        )
     if q and q.strip():
         needle = f"%{q.strip()}%"
         conditions.append(or_(Organization.name.ilike(needle), Organization.slug.ilike(needle)))

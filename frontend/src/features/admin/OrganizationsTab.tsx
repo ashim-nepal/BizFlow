@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Dialog } from "@/components/ui/Dialog";
 import { Input } from "@/components/ui/Input";
+import { Select } from "@/components/ui/Select";
 import { useToast } from "@/components/ui/toast-context";
 import {
   useAddAdminOrgMember,
@@ -163,7 +164,7 @@ function OrgDetailDialog({
             {org.members.length === 0 ? (
               <p className="text-sm text-slate-400">No members yet.</p>
             ) : (
-              <div className="max-h-64 overflow-y-auto rounded-lg border border-slate-100">
+              <div className="nice-scroll max-h-64 overflow-y-auto rounded-lg border border-slate-100">
                 <table className="w-full text-left text-sm">
                   <thead>
                     <tr className="border-b border-slate-100 bg-slate-50/80 text-xs font-semibold tracking-wide text-slate-500 uppercase">
@@ -240,6 +241,19 @@ export function OrganizationsTab() {
   const [searchInput, setSearchInput] = useState("");
   const [q, setQ] = useState("");
   const [page, setPage] = useState(1);
+  // Admin filter (T-366): superadmins narrow the directory to one admin's
+  // workspaces; "all" (default) lists everything in scope.
+  const [adminId, setAdminId] = useState("all");
+  const adminUsers = useAdminUsers({ platform_role: "admin", is_active: true, page: 1, page_size: 100 });
+  const cascadeAdmins = useMemo(() => {
+    const fetched = (adminUsers.data?.items ?? [])
+      .filter((a) => a.id !== me.data?.user.id)
+      .map((a) => ({ id: a.id, label: `${a.full_name} — ${a.email}` }));
+    const self = me.data?.user
+      ? [{ id: me.data.user.id, label: `${me.data.user.full_name} (you)` }]
+      : [];
+    return [...self, ...fetched];
+  }, [adminUsers.data?.items, me.data]);
   const [deleteTarget, setDeleteTarget] = useState<AdminOrg | null>(null);
   const [detailId, setDetailId] = useState<string | null>(null);
 
@@ -253,8 +267,13 @@ export function OrganizationsTab() {
   }
 
   const params = useMemo<AdminOrgQuery>(
-    () => ({ q: q || undefined, page, page_size: PAGE_SIZE }),
-    [q, page],
+    () => ({
+      q: q || undefined,
+      admin_user_id: adminId !== "all" ? adminId : undefined,
+      page,
+      page_size: PAGE_SIZE,
+    }),
+    [q, page, adminId],
   );
 
   const list = useAdminOrganizations(params);
@@ -314,6 +333,24 @@ export function OrganizationsTab() {
             placeholder="Search by workspace name or slug"
             icon={<Search className="size-4" aria-hidden />}
           />
+          {isSuperadmin && (
+            <Select
+              label="Admin user"
+              value={adminId}
+              onChange={(e) => {
+                setAdminId(e.target.value);
+                setPage(1);
+              }}
+              containerClassName="w-64"
+            >
+              <option value="all">All admins</option>
+              {cascadeAdmins.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.label}
+                </option>
+              ))}
+            </Select>
+          )}
         </form>
       </Card>
 
@@ -322,7 +359,7 @@ export function OrganizationsTab() {
       )}
 
       <Card padded={false} className="overflow-hidden">
-        <div className="overflow-x-auto">
+        <div className="nice-scroll overflow-x-auto">
           <table className="w-full min-w-[1080px] text-left text-sm">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50/80 text-xs font-semibold tracking-wide text-slate-500 uppercase">

@@ -19,6 +19,12 @@ const SIZES = {
   lg: "max-w-2xl",
 };
 
+/**
+ * Modal shell (T-359): the panel is capped at the viewport height and laid
+ * out as a flex column — header (with the × close button) and footer stay
+ * pinned while only the body scrolls, so long content (invoice details,
+ * history, member lists) is always reachable without leaving the modal.
+ */
 export function Dialog({ open, onClose, title, description, children, footer, size = "md" }: DialogProps) {
   useEffect(() => {
     if (!open) return;
@@ -47,27 +53,32 @@ export function Dialog({ open, onClose, title, description, children, footer, si
         aria-modal="true"
         aria-label={title}
         className={cn(
-          "relative w-full rounded-xl border border-slate-200 bg-white shadow-2xl animate-slide-up",
+          "relative flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl animate-slide-up",
           SIZES[size],
         )}
       >
-        <div className="flex items-start justify-between gap-4 border-b border-slate-100 px-5 py-4">
-          <div>
-            <h2 className="text-base font-semibold tracking-tight text-slate-900">{title}</h2>
+        {/* Pinned header — the × close stays visible while the body scrolls. */}
+        <div className="flex shrink-0 items-start justify-between gap-4 border-b border-slate-100 bg-white px-5 py-4">
+          <div className="min-w-0">
+            <h2 className="truncate text-base font-semibold tracking-tight text-slate-900">{title}</h2>
             {description && <p className="mt-0.5 text-sm text-slate-500">{description}</p>}
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close dialog"
-            className="-mr-1 rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600"
+            className="-mr-1 shrink-0 rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600"
           >
             <X className="size-4" />
           </button>
         </div>
-        <div className="px-5 py-4">{children}</div>
+        <div className="nice-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4">
+          {children}
+        </div>
         {footer && (
-          <div className="flex justify-end gap-2 border-t border-slate-100 px-5 py-4">{footer}</div>
+          <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-slate-100 bg-white px-5 py-4">
+            {footer}
+          </div>
         )}
       </div>
     </div>

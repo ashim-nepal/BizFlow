@@ -20,6 +20,9 @@ class Notice(Base):
     created_by: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
+    in_reply_to_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("notices.id", ondelete="SET NULL"), nullable=True
+    )
     kind: Mapped[str] = mapped_column(String(16), nullable=False, default="notice", server_default="notice")
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     body: Mapped[str] = mapped_column(Text, nullable=False)
@@ -32,6 +35,7 @@ class Notice(Base):
         Index("idx_notices_org_created_at", "organization_id", "created_at"),
         Index("idx_notices_project_id", "project_id"),
         Index("idx_notices_audience_type", "audience_type"),
+        Index("idx_notices_in_reply_to_id", "in_reply_to_id"),
     )
 
 
@@ -45,6 +49,9 @@ class NoticeRecipient(Base):
     user_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
+    read_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False, server_default=text("now()")
     )
@@ -52,4 +59,9 @@ class NoticeRecipient(Base):
     __table_args__ = (
         Index("idx_notice_recipients_notice_id", "notice_id"),
         Index("idx_notice_recipients_user_id", "user_id"),
+        Index(
+            "idx_notice_recipients_user_unread",
+            "user_id",
+            postgresql_where=text("read_at IS NULL"),
+        ),
     )

@@ -68,7 +68,8 @@ class AdminProjectUpdateIn(_Base):
 
     @model_validator(mode="after")
     def _require_change(self):
-        if all(getattr(self, k) is None for k in ("name", "description", "customer_id", "status", "start_date", "due_date", "is_active")):
+        # Explicit nulls count as changes too (e.g. clearing a deadline).
+        if not self.model_fields_set:
             raise ValueError("Provide at least one field to update.")
         return self
 
@@ -98,7 +99,9 @@ class AdminTaskOut(_Base):
     status: str
     priority: str
     due_date: date | None = None
+    completed_at: datetime | None = None
     created_at: datetime
+    updated_at: datetime | None = None
 
 
 class AdminTaskCreateIn(_Base):
@@ -124,9 +127,8 @@ class AdminTaskUpdateIn(_Base):
 
     @model_validator(mode="after")
     def _require_change(self):
-        if not self.clear_assignee and all(
-            getattr(self, k) is None for k in ("project_id", "assignee_id", "title", "description", "status", "priority", "due_date")
-        ):
+        # Explicit nulls count as changes too (e.g. clearing a deadline).
+        if not self.clear_assignee and not self.model_fields_set:
             raise ValueError("Provide at least one field to update.")
         return self
 
@@ -142,7 +144,10 @@ class AdminNoticeOut(_Base):
     body: str
     audience_type: str
     recipient_count: int = 0
+    read_count: int | None = None
     created_by_email: str | None = None
+    from_name: str | None = None
+    read_at: datetime | None = None
     created_at: datetime
 
 
@@ -150,7 +155,7 @@ class AdminNoticeCreateIn(_Base):
     kind: Literal["notice", "letter"] = "notice"
     title: str = Field(min_length=2, max_length=255)
     body: str = Field(min_length=2, max_length=8000)
-    audience_type: Literal["all_users", "workspace", "project", "selected_users"]
+    audience_type: Literal["all_users", "all_admins", "workspace", "project", "selected_users"]
     organization_id: uuid.UUID | None = None
     project_id: uuid.UUID | None = None
     user_ids: list[uuid.UUID] = Field(default_factory=list)
