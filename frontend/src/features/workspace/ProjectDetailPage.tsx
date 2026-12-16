@@ -2,6 +2,7 @@ import {
   Archive,
   ArrowLeft,
   Building2,
+  History,
   ListTodo,
   MessageSquareText,
   Pencil,
@@ -39,10 +40,12 @@ import {
   useProject,
   useProjectMembers,
   useProjectsPage,
+  useProjectStatusLog,
   useUnarchiveProject,
   useUpdateTask,
   useWorkspaceTasks,
 } from "@/features/workspace/hooks";
+import { StatusTimeline } from "@/features/workspace/StatusTimeline";
 import { projectTiming } from "@/lib/dates";
 import { ApiError, errorMessage } from "@/lib/errors";
 import type { UserProject, UserTask } from "@/lib/types";
@@ -164,6 +167,7 @@ export function ProjectDetailPage() {
   usePageTitle(project ? `${project.name} — BizFlow` : "Project — BizFlow");
 
   const membersQuery = useProjectMembers(!isDemo && project && !archived ? project.id : null);
+  const statusLog = useProjectStatusLog(!isDemo && project ? project.id : null);
   const workspaceTasks = useWorkspaceTasks(200);
   const customersQuery = useCustomers();
 
@@ -573,6 +577,33 @@ export function ProjectDetailPage() {
             )}
           </Card>
         </div>
+
+        {/* Status history (T-368) */}
+        <Card>
+          <div className="flex items-center justify-between gap-2">
+            <CardTitle>Status history</CardTitle>
+            {!isDemo && !statusLog.isLoading && (
+              <Badge variant="neutral">{statusLog.data?.length ?? 0} changes</Badge>
+            )}
+          </div>
+          <CardDescription>
+            Every status change, who made it, and when.
+          </CardDescription>
+          {isDemo ? (
+            <EmptyState
+              compact
+              icon={History}
+              title="History isn't included in demo data"
+              description="In a live workspace every project status change is recorded with who made it."
+            />
+          ) : (
+            <StatusTimeline
+              entries={statusLog.data ?? []}
+              loading={statusLog.isLoading}
+              className="mt-4"
+            />
+          )}
+        </Card>
 
         {canManage && !isDemo && (
           <>

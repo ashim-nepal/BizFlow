@@ -7,10 +7,18 @@
 
 - **Last updated:** 2026-12-16
 - **Overall status:** **Phases 1-3 are complete and verified end to end.** Phase 2 backend (T-243–T-265) shipped with an 84-check smoke; Phase 3 frontend (T-305/T-306, T-310/T-311, T-313, T-321–T-328, T-331–T-333, T-340–T-344) now ships the landing page with wired demo CTAs, invite acceptance, customers/projects/tasks/team/activity/settings pages, invoice PDF download, demo countdown + data layer, shared Zod validation, and quality passes (a11y/responsive/code-splitting/UX polish). Lint + build pass; backend smoke still 84/84. Remaining work is Phase 4 only: automated test suite (T-400s), hardening/deployment (T-420s–T-430s), docs (T-441–T-445), plus T-107 (optional Docker compose).
-- **Completed:** 153 / 184 tasks
+- **Completed:** 154 / 185 tasks
 - **In progress:** 3
 - **Remaining:** 28
 - **Blocked:** 0
+
+## 2026-12-16 - Project & task status history (T-368)
+
+- New append-only trails `project_status_logs` and `task_status_logs` (migration `a9b0c1d2e3f4`, applied) modeling `invoice_status_logs`: `{from_status, to_status, actor_user_id (SET NULL), note, created_at}` with same-org composite FKs so history cascades with its project/task and survives user deletion via null actors.
+- Every transition is recorded by the shared `app/services/status_log.py` helper: project create / status change / archive (`archived` pseudo-status) / restore in both member and admin routes, task create / status move / complete / reopen / cancel in both member and admin routes. Admin project enable/disable records archive/restore too.
+- Read APIs - every workspace member can see the history: `GET /projects/{id}/status-log` (archived projects included) and `GET /tasks/{id}/status-log`, plus admin-portal equivalents `GET /admin/projects/{id}/status-log` and `GET /admin/tasks/{id}/status-log` (actor-scope enforced). Entries include actor name/email joined from users.
+- UI - shared `StatusTimeline` component (from -> to badges, actor, timestamp, note): project detail page "Status history" card, task detail dialog "Status history" section, and a History button + dialog on every admin Management project/task row. Demo mode shows an explanatory placeholder (fixtures carry no history).
+- Verified: extended `backend/test.py` smoke **93/93 PASS** (project history creation/status/archive/restore entries with actor, member-readable, foreign workspace 404, task creation+move trail with actor); frontend lint + build pass.
 
 ## 2026-12-16 - Phase 3 frontend completion (T-305/T-306, T-310/T-311, T-313, T-321–T-328, T-331–T-333, T-340–T-344)
 
@@ -272,6 +280,7 @@
 | T-365 Control-portal admin cascade filtering | [x] | Management + Billing tabs: Admin user → Workspace → Project cascade (superadmins; defaults All/All/All/All tasks); `admin_user_id` server scoping intersected with actor scope on projects/tasks/billing lists; task project filter. 6-check smoke ALL PASS. |
 | T-366 Workspace-directory admin filter + all-admins notices | [x] | `GET /admin/organizations?admin_user_id=` (scoped, 404 unknown) + superadmin **Admin user** filter on Workspaces tab; `all_admins` notice audience (superadmin-only, active platform admins). 7-check smoke ALL PASS. |
 | T-367 Kind-aware compose audiences | [x] | Member inbox compose: Notice → workspace/project audiences only; Letter → Selected people available (+ workspace/project); switching to Notice resets Selected→workspace; guidance hints. Frontend-only. |
+| T-368 Project & task status history | [x] | Append-only `project_status_logs`/`task_status_logs` (migration `a9b0c1d2e3f4`): every create/status/archive/restore recorded with actor (SET NULL on deletion); member endpoints `GET /projects/{id}/status-log`, `GET /tasks/{id}/status-log` + admin equivalents; `StatusTimeline` in project detail, task detail, admin Management history dialog. 9-check smoke section ALL PASS (93/93 total). |
 | T-340 Form validation schemas | [x] | Shared Zod schemas in `src/lib/validation.ts` aligned with backend `_In` constraints (auth, invite accept, customer, project, task, invitation, password change, delete confirm), used by new pages/forms. |
 | T-341 Accessibility pass | [x] | Labelled inputs/selects with aria-invalid/describedby, Dialog role/aria-modal + Escape + initial focus, nav aria-labels/badges, semantic headings, brand-contrast palette. |
 | T-342 Responsive pass | [x] | Landing + all pages stack at 360px, tables scroll horizontally, nav pills scroll on mobile, grids 1→2→3 cols; verified layouts at 360/768/1280 breakpoints by construction. |
@@ -312,7 +321,7 @@
 | T-443 DATABASE.md | [ ] |  |
 | T-444 API.md | [ ] |  |
 | T-445 DEVELOPMENT.md | [ ] |  |
-| T-446 Keep Tasks/TaskStatus current | [~] | Ongoing duty — trackers reconciled (IDs + statuses aligned) through T-344; Phase 3 complete in this pass. |
+| T-446 Keep Tasks/TaskStatus current | [~] | Ongoing duty — trackers reconciled (IDs + statuses aligned) through T-368 in this pass. |
 
 ## Completed tasks (detail)
 

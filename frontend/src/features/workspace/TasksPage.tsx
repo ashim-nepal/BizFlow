@@ -40,9 +40,11 @@ import {
   useMyProjects,
   useMyTasks,
   useTaskNotes,
+  useTaskStatusLog,
   useUpdateTask,
   useWorkspaceMembers,
 } from "@/features/workspace/hooks";
+import { StatusTimeline } from "@/features/workspace/StatusTimeline";
 import { dueUrgency } from "@/lib/dates";
 import { errorMessage } from "@/lib/errors";
 import type { ProjectMember, UserTask } from "@/lib/types";
@@ -256,6 +258,7 @@ function TaskDetailDialog({
 }) {
   const updateTask = useUpdateTask();
   const toast = useToast();
+  const statusLog = useTaskStatusLog(!readOnly && task ? task.id : null);
 
   const onStatus = async (status: string) => {
     if (!task || !canUpdate) return;
@@ -333,6 +336,21 @@ function TaskDetailDialog({
           ) : (
             <TaskNotesPanel taskId={task.id} />
           )}
+          <div className="border-t border-slate-100 pt-4">
+            <span className="block text-sm font-semibold text-slate-700">Status history</span>
+            {readOnly ? (
+              <p className="mt-2 rounded-lg border border-dashed border-slate-200 px-3 py-4 text-center text-sm text-slate-400">
+                History is disabled in demo data.
+              </p>
+            ) : (
+              <StatusTimeline
+                entries={statusLog.data ?? []}
+                loading={statusLog.isLoading}
+                labels={STATUS_LABELS}
+                className="mt-3"
+              />
+            )}
+          </div>
         </div>
       )}
     </Dialog>

@@ -469,6 +469,34 @@ export function useAdminTasks(orgId?: string, projectId?: string, adminUserId?: 
   });
 }
 
+/** Project status history for the admin portal (T-368). */
+export function useAdminProjectStatusLog(projectId: string | null) {
+  return useQuery({
+    queryKey: ["admin", "project-status-log", projectId ?? ""],
+    queryFn: async () => {
+      const { data } = await api.get<import("@/lib/types").ProjectStatusLogEntry[]>(
+        `/admin/projects/${projectId}/status-log`,
+      );
+      return data;
+    },
+    enabled: Boolean(projectId),
+  });
+}
+
+/** Task status history for the admin portal (T-368). */
+export function useAdminTaskStatusLog(taskId: string | null) {
+  return useQuery({
+    queryKey: ["admin", "task-status-log", taskId ?? ""],
+    queryFn: async () => {
+      const { data } = await api.get<import("@/lib/types").TaskStatusLogEntry[]>(
+        `/admin/tasks/${taskId}/status-log`,
+      );
+      return data;
+    },
+    enabled: Boolean(taskId),
+  });
+}
+
 export function useCreateAdminTask() {
   const qc = useQueryClient();
   return useMutation({

@@ -15,8 +15,10 @@ from app.models.payment import Payment
 from app.models.platform_setting import PlatformSetting
 from app.models.project import Project
 from app.models.project_member import ProjectMember
+from app.models.project_status_log import ProjectStatusLog
 from app.models.session import UserSession
 from app.models.task import Task
+from app.models.task_status_log import TaskStatusLog
 from app.models.user import User
 
 __all__ = [
@@ -38,7 +40,9 @@ __all__ = [
     "PlatformSetting",
     "Project",
     "ProjectMember",
+    "ProjectStatusLog",
     "Task",
+    "TaskStatusLog",
     "TimestampMixin",
     "User",
     "UserSession",

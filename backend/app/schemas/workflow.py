@@ -44,6 +44,19 @@ class TaskDetailOut(UserTaskOut):
     note_count: int = 0
 
 
+class TaskStatusLogOut(_Base):
+    """One append-only task status transition (T-368)."""
+
+    id: uuid.UUID
+    from_status: str | None = None
+    to_status: str
+    actor_user_id: uuid.UUID | None = None
+    actor_email: str | None = None
+    actor_name: str | None = None
+    note: str | None = None
+    created_at: datetime
+
+
 class TaskCreateIn(_In):
     project_id: uuid.UUID | None = None
     assignee_id: uuid.UUID | None = None
@@ -119,6 +132,19 @@ class ProjectMemberOut(_Base):
     email: str
     full_name: str
     role: str
+
+
+class ProjectStatusLogOut(_Base):
+    """One append-only project status transition (T-368)."""
+
+    id: uuid.UUID
+    from_status: str | None = None
+    to_status: str
+    actor_user_id: uuid.UUID | None = None
+    actor_email: str | None = None
+    actor_name: str | None = None
+    note: str | None = None
+    created_at: datetime
 
 
 # ---------------------------------------------------------------------------
