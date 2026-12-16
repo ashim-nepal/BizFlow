@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   CircleDollarSign,
   CreditCard,
+  FileDown,
   Lock,
   Plus,
   Receipt,
@@ -36,6 +37,7 @@ import {
   useUpdateInvoice,
 } from "@/features/billing/hooks";
 import { useMyProjects } from "@/features/workspace/hooks";
+import { downloadFile } from "@/lib/download";
 import { errorMessage } from "@/lib/errors";
 import { PAYMENT_METHODS, paymentMethodLabel } from "@/lib/paymentMethods";
 import { usePageTitle } from "@/lib/usePageTitle";
@@ -521,6 +523,24 @@ function InvoiceDetailDialog({
     onClose();
   };
 
+  // Invoice PDF download (T-255/T-325): protected blob fetch via the API client.
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
+  const onDownloadPdf = async () => {
+    if (!invoice) return;
+    setDownloadingPdf(true);
+    try {
+      const filename = await downloadFile(
+        `/invoices/${invoice.id}/pdf`,
+        `${invoice.invoice_number}.pdf`,
+      );
+      toast.success(`Downloaded ${filename}`);
+    } catch (e) {
+      toast.error(errorMessage(e));
+    } finally {
+      setDownloadingPdf(false);
+    }
+  };
+
   const onStatus = async (status: "sent" | "submitted" | "void") => {
     if (!invoice) return;
     try {
@@ -575,6 +595,14 @@ function InvoiceDetailDialog({
           <>
             <Button variant="outline" onClick={closeAll}>
               Close
+            </Button>
+            <Button
+              variant="outline"
+              onClick={() => void onDownloadPdf()}
+              loading={downloadingPdf}
+              icon={<FileDown className="size-4" aria-hidden />}
+            >
+              Download PDF
             </Button>
             {invoice.status === "draft" && (
               <Button

@@ -1,7 +1,8 @@
-"""Member workflow API (T-345 – T-347).
+"""Member workflow API (T-345 – T-347) + tenant project management (T-251).
 
 Regular workspace members use these endpoints for their personal portal:
-- project list/detail/members + notes on tasks and projects,
+- project list/detail/members/notes **plus** owner/admin project
+  create/update/archive with same-org customer validation (T-251),
 - task list/create/get/patch (status updates; completion notifies admins),
 - letters/notices inbox with read receipts + compose to workspace/project/users,
 - personal dashboard summary (``GET /dashboard/me``).
@@ -11,15 +12,16 @@ import uuid
 from datetime import date, datetime, timedelta
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Query, Request, status
+from fastapi import APIRouter, Depends, Query, Request, Response, status
 from sqlalchemy import and_, case, func, select, update
 from sqlalchemy.orm import Session
 
-from app.api.deps import OrgContext, get_active_org, get_current_user
+from app.api.deps import OrgContext, get_active_org, get_current_user, require_org_roles
 from app.core.database import get_db
-from app.core.errors import ForbiddenError, NotFoundError, ValidationAppError
+from app.core.errors import ConflictError, ForbiddenError, NotFoundError, ValidationAppError
 from app.core.rate_limit import limiter
 from app.models import (
+    Customer,
     Membership,
     Note,
     Notice,
@@ -38,8 +40,10 @@ from app.schemas.workflow import (
     NoteOut,
     NoticeReplyIn,
     NoticeSendIn,
+    ProjectCreateIn,
     ProjectMemberOut,
     ProjectOut,
+    ProjectUpdateIn,
     TaskCreateIn,
     TaskDetailOut,
     TaskUpdateIn,
@@ -49,6 +53,7 @@ from app.schemas.workflow import (
 )
 from app.services.audit import write_audit
 from app.services.notifications import notify_task_status_change
+from app.services.tenant import get_scoped
 
 router = APIRouter(tags=["workflow"])
 
@@ -253,6 +258,12 @@ def _projects_out(db: Session, projects: list[Project], viewer_id: uuid.UUID) ->
             .where(ProjectMember.project_id.in_(ids), ProjectMember.user_id == viewer_id)
         ).all()
     )
+    customer_ids = {p.customer_id for p in projects if p.customer_id is not None}
+    customer_names: dict[uuid.UUID, str] = {}
+    if customer_ids:
+        customer_names = dict(
+            db.execute(select(Customer.id, Customer.name).where(Customer.id.in_(customer_ids))).all()
+        )
     out: list[ProjectOut] = []
     for project in projects:
         total, done = task_counts.get(project.id, (0, 0))
@@ -263,8 +274,11 @@ def _projects_out(db: Session, projects: list[Project], viewer_id: uuid.UUID) ->
                 name=project.name,
                 description=project.description,
                 status=project.status,
+                customer_id=project.customer_id,
+                customer_name=customer_names.get(project.customer_id),
                 start_date=project.start_date,
                 due_date=project.due_date,
+                archived_at=project.archived_at,
                 created_at=project.created_at,
                 task_count=total,
                 tasks_done=done,
@@ -282,17 +296,43 @@ def _projects_out(db: Session, projects: list[Project], viewer_id: uuid.UUID) ->
 
 @router.get("/projects", response_model=list[ProjectOut])
 def list_projects(
+    response: Response,
     q: str | None = Query(default=None, max_length=100),
+    project_status: Literal["planned", "in_progress", "on_hold", "completed", "cancelled"]
+    | None = Query(default=None, alias="status"),
+    customer_id: uuid.UUID | None = Query(default=None),
+    include_archived: bool = Query(default=False),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=100, ge=1, le=200),
     org: OrgContext = Depends(get_active_org),
     db: Session = Depends(get_db),
 ) -> list[ProjectOut]:
-    stmt = select(Project).where(
-        Project.organization_id == org.organization.id,
-        Project.archived_at.is_(None),
-    )
+    """Org-scoped project list with filters + pagination (T-251/T-262).
+
+    Rows come back as an array; ``X-Total-Count`` carries the match count.
+    """
+    stmt = select(Project).where(Project.organization_id == org.organization.id)
+    if not include_archived:
+        stmt = stmt.where(Project.archived_at.is_(None))
     if q and q.strip():
         stmt = stmt.where(Project.name.ilike(f"%{q.strip()}%"))
-    projects = db.execute(stmt.order_by(Project.name.asc())).scalars().all()
+    if project_status is not None:
+        stmt = stmt.where(Project.status == project_status)
+    if customer_id is not None:
+        stmt = stmt.where(Project.customer_id == customer_id)
+    total = int(db.execute(select(func.count()).select_from(stmt.subquery())).scalar_one())
+    projects = (
+        db.execute(
+            stmt.order_by(Project.name.asc())
+            .offset((page - 1) * page_size)
+            .limit(page_size)
+        )
+        .scalars()
+        .all()
+    )
+    response.headers["X-Total-Count"] = str(total)
+    response.headers["X-Page"] = str(page)
+    response.headers["X-Page-Size"] = str(page_size)
     return _projects_out(db, projects, viewer_id=org.user.id)
 
 
@@ -303,6 +343,179 @@ def get_project(
     db: Session = Depends(get_db),
 ) -> ProjectOut:
     project = _require_project(db, org.organization.id, project_id)
+    return _projects_out(db, [project], viewer_id=org.user.id)[0]
+
+
+def _resolve_customer(db: Session, organization_id: uuid.UUID, customer_id: uuid.UUID | None) -> Customer | None:
+    """Same-org customer validation for project links (T-251)."""
+    if customer_id is None:
+        return None
+    customer = db.get(Customer, customer_id)
+    if customer is None or customer.organization_id != organization_id:
+        raise ValidationAppError("Selected customer does not belong to this workspace.")
+    return customer
+
+
+def _ensure_unique_project_name(
+    db: Session, organization_id: uuid.UUID, name: str, *, exclude_id: uuid.UUID | None = None
+) -> None:
+    stmt = select(Project.id).where(
+        Project.organization_id == organization_id,
+        func.lower(func.btrim(Project.name)) == name.lower(),
+    )
+    if exclude_id is not None:
+        stmt = stmt.where(Project.id != exclude_id)
+    if db.execute(stmt).scalar_one_or_none() is not None:
+        raise ConflictError(
+            "PROJECT_NAME_EXISTS", "A project with this name already exists in this workspace."
+        )
+
+
+@router.post(
+    "/projects",
+    response_model=ProjectOut,
+    status_code=status.HTTP_201_CREATED,
+    summary="Create a project (owner/admin; T-251)",
+)
+@limiter.limit("60/minute")
+def create_project(
+    payload: ProjectCreateIn,
+    request: Request,
+    org: OrgContext = Depends(require_org_roles("owner", "admin")),
+    db: Session = Depends(get_db),
+) -> ProjectOut:
+    name = payload.name.strip()
+    _resolve_customer(db, org.organization.id, payload.customer_id)
+    _ensure_unique_project_name(db, org.organization.id, name)
+    project = Project(
+        organization_id=org.organization.id,
+        customer_id=payload.customer_id,
+        name=name,
+        description=payload.description.strip() if payload.description else None,
+        status=payload.status,
+        start_date=payload.start_date,
+        due_date=payload.due_date,
+        created_by=org.user.id,
+    )
+    db.add(project)
+    db.flush()
+    write_audit(
+        db,
+        action="PROJECT_CREATED",
+        actor_user_id=org.user.id,
+        organization_id=org.organization.id,
+        target_type="project",
+        target_id=project.id,
+        metadata={"name": project.name, "status": project.status},
+    )
+    db.commit()
+    db.refresh(project)
+    return _projects_out(db, [project], viewer_id=org.user.id)[0]
+
+
+@router.patch(
+    "/projects/{project_id}",
+    response_model=ProjectOut,
+    summary="Update a project (owner/admin; T-251)",
+)
+@limiter.limit("60/minute")
+def update_project(
+    project_id: uuid.UUID,
+    payload: ProjectUpdateIn,
+    request: Request,
+    org: OrgContext = Depends(require_org_roles("owner", "admin")),
+    db: Session = Depends(get_db),
+) -> ProjectOut:
+    project = _require_project(db, org.organization.id, project_id)
+    data = payload.model_dump(exclude_unset=True)
+
+    if "customer_id" in data:
+        _resolve_customer(db, org.organization.id, data["customer_id"])
+    if "name" in data and data["name"] is not None:
+        name = data["name"].strip()
+        _ensure_unique_project_name(db, org.organization.id, name, exclude_id=project.id)
+        data["name"] = name
+    if "description" in data and isinstance(data["description"], str):
+        data["description"] = data["description"].strip() or None
+
+    fields = sorted(data.keys())
+    for key, value in data.items():
+        setattr(project, key, value)
+    write_audit(
+        db,
+        action="PROJECT_UPDATED",
+        actor_user_id=org.user.id,
+        organization_id=org.organization.id,
+        target_type="project",
+        target_id=project.id,
+        metadata={"fields": fields, "status": project.status},
+    )
+    db.commit()
+    db.refresh(project)
+    return _projects_out(db, [project], viewer_id=org.user.id)[0]
+
+
+@router.post(
+    "/projects/{project_id}/archive",
+    response_model=ProjectOut,
+    summary="Archive a project (owner/admin; T-251)",
+)
+@limiter.limit("30/minute")
+def archive_project(
+    project_id: uuid.UUID,
+    request: Request,
+    org: OrgContext = Depends(require_org_roles("owner", "admin")),
+    db: Session = Depends(get_db),
+) -> ProjectOut:
+    project = _require_project(db, org.organization.id, project_id)
+    project.archived_at = utcnow()
+    write_audit(
+        db,
+        action="PROJECT_ARCHIVED",
+        actor_user_id=org.user.id,
+        organization_id=org.organization.id,
+        target_type="project",
+        target_id=project.id,
+        metadata={"name": project.name},
+    )
+    db.commit()
+    db.refresh(project)
+    return _projects_out(db, [project], viewer_id=org.user.id)[0]
+
+
+@router.post(
+    "/projects/{project_id}/unarchive",
+    response_model=ProjectOut,
+    summary="Restore an archived project (owner/admin; T-251)",
+)
+@limiter.limit("30/minute")
+def unarchive_project(
+    project_id: uuid.UUID,
+    request: Request,
+    org: OrgContext = Depends(require_org_roles("owner", "admin")),
+    db: Session = Depends(get_db),
+) -> ProjectOut:
+    project = get_scoped(
+        db,
+        Project,
+        project_id,
+        org.organization.id,
+        error_code="PROJECT_NOT_FOUND",
+        message="That project was not found.",
+    )
+    if project.archived_at is not None:
+        project.archived_at = None
+        write_audit(
+            db,
+            action="PROJECT_UNARCHIVED",
+            actor_user_id=org.user.id,
+            organization_id=org.organization.id,
+            target_type="project",
+            target_id=project.id,
+            metadata={"name": project.name},
+        )
+        db.commit()
+        db.refresh(project)
     return _projects_out(db, [project], viewer_id=org.user.id)[0]
 
 

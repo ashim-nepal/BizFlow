@@ -20,7 +20,9 @@ from app.core.database import SessionLocal, engine
 from app.core.errors import register_exception_handlers
 from app.core.logging import REQUEST_ID_HEADER, RequestLoggingMiddleware, configure_logging
 from app.core.rate_limit import limiter
+from app.core.security_headers import SecurityHeadersMiddleware
 from app.modules.demo.service import purge_expired
+from app.services.privacy import purge_expired_exports
 
 logger = logging.getLogger("bizflow.demo")
 
@@ -29,27 +31,33 @@ _DEMO_SWEEP_INTERVAL_SECONDS = 600
 
 
 async def _demo_sweeper() -> None:
-    """Delete expired demo accounts every 10 minutes (layer 2 of 3).
+    """Delete expired demo accounts + expired privacy exports every 10 minutes.
 
-    Runs regardless of the demo flag so demos created before a flag-off
-    still get swept (DEMO_ACCOUNTS.md §11: demos do not survive flag OFF).
+    Demo layer 2 of 3 (runs regardless of the demo flag so demos created
+    before a flag-off still get swept, DEMO_ACCOUNTS.md §11); export files
+    past their retention window are unlinked and marked expired (T-265).
     """
     while True:
         await asyncio.sleep(_DEMO_SWEEP_INTERVAL_SECONDS)
         try:
-            def _sweep() -> int:
+            def _sweep() -> tuple[int, int]:
                 with SessionLocal() as db:
                     purged = purge_expired(db)
                     db.commit()
-                    return purged
+                with SessionLocal() as db:
+                    expired = purge_expired_exports(db)
+                    db.commit()
+                    return purged, expired
 
-            purged = await asyncio.to_thread(_sweep)
+            purged, expired = await asyncio.to_thread(_sweep)
             if purged:
                 logger.info("Demo sweeper removed %d expired demo account(s)", purged)
+            if expired:
+                logger.info("Storage sweeper expired %d privacy export(s)", expired)
         except asyncio.CancelledError:
             raise
         except Exception:
-            logger.exception("Demo sweeper run failed")
+            logger.exception("Background sweeper run failed")
 
 
 @asynccontextmanager
@@ -76,9 +84,10 @@ app = FastAPI(
 app.state.limiter = limiter
 
 # Order matters: last added runs first (outermost).
-#   1. request-id + access logs (innermost of the three)
+#   1. request-id + access logs (innermost of the four)
 #   2. CSRF validation for state-changing /api/v1 requests
-#   3. CORS (outermost so preflight is answered before anything else)
+#   3. CORS (preflight answered before anything else)
+#   4. security headers on every response incl. CORS/CSRF ones (T-263)
 app.add_middleware(RequestLoggingMiddleware)
 app.add_middleware(CSRFMiddleware)
 app.add_middleware(
@@ -89,6 +98,7 @@ app.add_middleware(
     allow_headers=["*"],
     expose_headers=[REQUEST_ID_HEADER],
 )
+app.add_middleware(SecurityHeadersMiddleware)
 
 register_exception_handlers(app)
 

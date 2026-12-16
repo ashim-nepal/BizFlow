@@ -116,31 +116,31 @@
 - [x] **T-240** `POST /organizations` create organization; creator becomes owner membership; audit.
 - [x] **T-241** `GET /organizations/current` and org switching rules (only verified memberships).
 - [x] **T-242** `GET /members` list org members (role, status, user info) scoped to current org.
-- [ ] **T-243** Membership role update endpoint with policy checks and final-owner protection.
-- [ ] **T-244** `POST /invitations` create hashed, expiring, single-use invitation; rate-limit; audit.
-- [ ] **T-245** `POST /invitations/accept` validate token (not expired/used/revoked), create/attach membership, mark used; audit.
-- [ ] **T-246** Invitation list/revoke/resend flows (owner/admin only).
+- [x] **T-243** Membership role update endpoint with policy checks and final-owner protection.
+- [x] **T-244** `POST /invitations` create hashed, expiring, single-use invitation; rate-limit; audit.
+- [x] **T-245** `POST /invitations/accept` validate token (not expired/used/revoked), create/attach membership, mark used; audit.
+- [x] **T-246** Invitation list/revoke/resend flows (owner/admin only).
 
 ### 2.6 Domain APIs (tenant-scoped)
 
-- [ ] **T-250** Customers API: list (search/filter/paginate), create, get, patch, archive; org-scoped; audit create/archive.
-- [ ] **T-251** Projects API: list/filter/paginate, create, get, patch/archive; customer same-org validation; audit.
+- [x] **T-250** Customers API: list (search/filter/paginate), create, get, patch, archive; org-scoped; audit create/archive.
+- [x] **T-251** Projects API: list/filter/paginate, create, get, patch/archive; customer same-org validation; audit.
 - [x] **T-252** Tasks API: list/filter (status/assignee/priority/due/overdue), create, get, patch/status update; project+assignee same-org validation; audit. Delivered for regular users by T-345 (member portal scopes/status/search) and T-347 (completion notifications surfaced in the inbox).
 - [x] **T-253** Dashboard summary API: real DB aggregates (active projects, open/overdue tasks, customers, pending/unpaid invoices, due soon, project status distribution, recent activity) all org-scoped.
 - [x] **T-254** Invoices API: list/create/get/update status; line items; backend Decimal totals; unique invoice number per org; same-org customer validation; audit. Delivered in `billing.py` (T-350).
-- [ ] **T-255** Invoice PDF generation/download endpoint (ReportLab) with authz + org scope + safe content-type/filename.
-- [ ] **T-256** Activity API: paginated org-scoped audit log feed with safe filters.
-- [ ] **T-257** Privacy export API: request/produce user- or org-scoped export (authorized), protected file access, expiry/retention metadata, audit.
-- [ ] **T-258** Privacy deletion request API: confirm, revoke sessions, handle ownership constraints, soft-delete/anonymize or purge demo data, audit.
+- [x] **T-255** Invoice PDF generation/download endpoint (ReportLab) with authz + org scope + safe content-type/filename.
+- [x] **T-256** Activity API: paginated org-scoped audit log feed with safe filters.
+- [x] **T-257** Privacy export API: request/produce user- or org-scoped export (authorized), protected file access, expiry/retention metadata, audit.
+- [x] **T-258** Privacy deletion request API: confirm, revoke sessions, handle ownership constraints, soft-delete/anonymize or purge demo data, audit.
 
 ### 2.7 Cross-cutting backend hardening
 
-- [ ] **T-260** Input validation & mass-assignment protection across all schemas/endpoints.
-- [ ] **T-261** Ensure all tenant-owned queries include verified `organization_id`; add repository/helpers to prevent ID-only fetches.
-- [ ] **T-262** Pagination defaults/max limits for all list endpoints.
-- [ ] **T-263** Security headers middleware (CSP-compatible baseline, X-Content-Type-Options, frame/refs policies as appropriate).
-- [ ] **T-264** Logging/audit redaction review (no passwords, tokens, secrets, raw DB errors).
-- [ ] **T-265** File/storage handling for exports/PDFs (private path, no guessable public URLs, cleanup policy).
+- [x] **T-260** Input validation & mass-assignment protection across all schemas/endpoints.
+- [x] **T-261** Ensure all tenant-owned queries include verified `organization_id`; add repository/helpers to prevent ID-only fetches.
+- [x] **T-262** Pagination defaults/max limits for all list endpoints.
+- [x] **T-263** Security headers middleware (CSP-compatible baseline, X-Content-Type-Options, frame/refs policies as appropriate).
+- [x] **T-264** Logging/audit redaction review (no passwords, tokens, secrets, raw DB errors).
+- [x] **T-265** File/storage handling for exports/PDFs (private path, no guessable public URLs, cleanup policy).
 - [x] **T-270** Superadmin analytics API: `GET /admin/analytics?days=7|30|90` returning KPIs with previous-period deltas (total users/workspaces/admins, new users/workspaces/sign-ins/audit events), a daily timeseries (new users / new workspaces / sign-ins / new demos), breakdowns (users by role/status, workspaces by type, workspace roles, top audit actions), a recent activity feed, and the demo-capacity gauge — all from one service (`app/services/analytics.py`) shared with the export builders so the UI and files cannot drift.
 - [x] **T-271** Multi-format admin data export: `GET /admin/export?resource=users|organizations|activity|stats|analytics&format=csv|json|xlsx|pdf` with the same filters as the list endpoints (search, role, demo/status), 30/min rate limit, `ADMIN_DATA_EXPORTED` audit, `Content-Disposition` attachment, utf-8-sig CSV, openpyxl-styled XLSX, and a ReportLab PDF; rows capped at 50,000 (`openpyxl` added to `backend/requirements.txt`).
 - [x] **T-272** Admin portal access tiers: `platform_role=admin` gets day-to-day operations (stats/analytics/exports, user directory, standard-user creation, updates, password resets + session revocation for non-superadmins, workspace directory); superadmin-only remains for admin management, user/workspace deletion, demo controls and the superadmin password flow. Platform admins can never modify superadmin accounts or grant admin/superadmin roles (`SUPERADMIN_PROTECTED` / `INSUFFICIENT_ROLE`).
@@ -159,36 +159,36 @@
 - [x] **T-302** TanStack Query provider + query keys + mutation defaults/toast invalidation patterns.
 - [x] **T-303** Router setup (public, auth, app-protected, superadmin-protected) with guards and redirects.
 - [x] **T-304** Auth context/hooks (`useMe`, login/logout/register/demo actions) and protected route components.
-- [~] **T-305** Shared UI kit: Button, Input, Select, Dialog/Modal, Table, Badge, Card, Skeleton, EmptyState, Toast, ConfirmDialog, Pagination.
-- [~] **T-306** App layout: responsive sidebar/topbar, mobile nav, org/user menu, logout, demo countdown slot.
+- [x] **T-305** Shared UI kit: Button, Input, Select, Dialog/Modal, Table, Badge, Card, Skeleton, EmptyState, Toast, ConfirmDialog, Pagination.
+- [x] **T-306** App layout: responsive sidebar/topbar, mobile nav, org/user menu, logout, demo countdown slot.
 - [x] **T-307** Global UX states: loading, error boundary/page, 404, 403/unauthorized, demo-expired screen.
 
 ### 3.2 Public & auth pages
 
-- [ ] **T-310** Landing page (single-page) per MASTER_WORKFLOW §7: nav, hero, social proof, features grid, how-it-works, security, testimonials, final CTA, footer; responsive + accessible.
-- [ ] **T-311** Landing CTA wiring: "Try as Demo Admin/User" -> demo API -> app redirect; hide when demo mode off; disabled state "All 50 demo spots are taken — free in ~X min" when `demo-config.slots_free=false` (re-check every 30–60s).
+- [x] **T-310** Landing page (single-page) per MASTER_WORKFLOW §7: nav, hero, social proof, features grid, how-it-works, security, testimonials, final CTA, footer; responsive + accessible.
+- [x] **T-311** Landing CTA wiring: "Try as Demo Admin/User" -> demo API -> app redirect; hide when demo mode off; disabled state "All 50 demo spots are taken — free in ~X min" when `demo-config.slots_free=false` (re-check every 30–60s).
 - [x] **T-312** Login page: email/password form, validation, error states, demo quick-sign-in buttons (flag-gated), link to forgot/reset.
-- [~] **T-313** Register/invite acceptance pages (mode-aware) with validation and safe error handling.
+- [x] **T-313** Register/invite acceptance pages (mode-aware) with validation and safe error handling.
 - [x] **T-314** Forgot-password and reset-password pages.
 
 ### 3.3 Workspace pages
 
 - [x] **T-320** Dashboard page: metric cards, charts, recent activity, due-soon/overdue widgets, empty states.
-- [ ] **T-321** Customers list page: table, search/filter/pagination, create/edit dialog, archive action.
-- [ ] **T-322** Customer detail page: profile, related projects/invoices, actions.
-- [ ] **T-323** Projects list/detail pages: filters, create/edit, archive, linked customer, status.
-- [ ] **T-324** Tasks page(s): list/board view, filters, create/edit, assignee/priority/due, overdue indicators, status updates.
-- [~] **T-325** Invoices list/detail/create pages: line-item editor, totals preview (server authoritative), status actions, PDF download. Pages shipped (T-351); PDF download remains (T-255).
-- [ ] **T-326** Team page: members table, role management, invite form, pending invitations/revoke/resend.
-- [ ] **T-327** Activity page: paginated timeline/feed with filters.
-- [ ] **T-328** Settings pages: profile, organization, security (password + sessions), privacy (export/delete with confirmations).
+- [x] **T-321** Customers list page: table, search/filter/pagination, create/edit dialog, archive action.
+- [x] **T-322** Customer detail page: profile, related projects/invoices, actions.
+- [x] **T-323** Projects list/detail pages: filters, create/edit, archive, linked customer, status.
+- [x] **T-324** Tasks page(s): list/board view, filters, create/edit, assignee/priority/due, overdue indicators, status updates.
+- [x] **T-325** Invoices list/detail/create pages: line-item editor, totals preview (server authoritative), status actions, PDF download.
+- [x] **T-326** Team page: members table, role management, invite form, pending invitations/revoke/resend.
+- [x] **T-327** Activity page: paginated timeline/feed with filters.
+- [x] **T-328** Settings pages: profile, organization, security (password + sessions), privacy (export/delete with confirmations).
 
 ### 3.4 Admin & demo UX
 
 - [x] **T-330** Superadmin console `/admin`: overview stats, full user directory (create/edit/delete/reset/revoke), administrators tab, workspaces tab with destructive delete, editable demo settings (TTL/cap/purge), and security tab for self password change.
-- [ ] **T-331** Fixed-position demo countdown timer (top bar, `z-50`, app-shell offset via `--demo-banner-h` so it never overlaps content; amber ≤5min, red ≤1min) + `useDemoSession` hook; on expiry wipe browser demo storage and redirect to friendly demo-ended screen with restart CTA.
-- [ ] **T-332** Frontend feature flags/guards for demo mode (`VITE_DEMO_MODE` + backend capability) so demo UI disappears cleanly when disabled.
-- [ ] **T-333** Demo data layer: `demoStorage.ts` (namespaced `bizflow:demo:<orgId>` localStorage/IndexedDB, size caps 1MB JSON / 2MB file / 10MB total, quota fallback, wipe helpers) + `DemoDataProvider` that swaps the API data layer only when `me.is_demo`; fixture load on demo start.
+- [x] **T-331** Fixed-position demo countdown timer (top bar, `z-50`, app-shell offset via `--demo-banner-h` so it never overlaps content; amber ≤5min, red ≤1min) + `useDemoSession` hook; on expiry wipe browser demo storage and redirect to friendly demo-ended screen with restart CTA.
+- [x] **T-332** Frontend feature flags/guards for demo mode (`VITE_DEMO_MODE` + backend capability) so demo UI disappears cleanly when disabled.
+- [x] **T-333** Demo data layer: `demoStorage.ts` (namespaced `bizflow:demo:<orgId>` localStorage/IndexedDB, size caps 1MB JSON / 2MB file / 10MB total, quota fallback, wipe helpers) + `DemoDataProvider` that swaps the API data layer only when `me.is_demo`; fixture load on demo start.
 - [x] **T-334** Premium admin Overview dashboard (frontend): period selector (7/30/90 days), KPI cards with delta pills vs the previous period, recharts area chart (new users vs sign-ins), donut (users by role), bar chart (workspace/demo growth), top-action bars, breakdown lists, demo capacity gauge, recent activity feed, and export menu (stats/analytics/activity × csv/json/xlsx/pdf).
 - [x] **T-335** Export UI: `ExportMenu` dropdown in the admin Overview and on the Users/Workspaces tabs, carrying the current filters (search, role, demo/status) into the same exports.
 - [x] **T-336** Admin portal completion (frontend): platform-admin route access (`RequirePlatformAdmin`), role-aware tabs/actions (Administrators + Demo tabs and destructive buttons superadmin-only; standard password-change tab for admins), enriched Workspaces table with creator/owner/counts + detail dialog (members, recent activity), per-user activity feed in the manage dialog, and a dedicated Activity logs tab with filters/pagination/export.
@@ -221,11 +221,11 @@
 
 ### 3.5 Frontend quality
 
-- [ ] **T-340** Form validation schemas (Zod) aligned with backend constraints.
-- [ ] **T-341** Accessibility pass: labels, focus, keyboard nav, dialog semantics, contrast, semantic headings.
-- [ ] **T-342** Responsive pass for landing + all core app pages (360/768/1280).
-- [ ] **T-343** Performance pass: code-split routes, optimize images/assets, avoid unnecessary re-renders.
-- [ ] **T-344** UX polish: consistent empty/loading/error states, toast messages, confirm destructive actions.
+- [x] **T-340** Form validation schemas (Zod) aligned with backend constraints.
+- [x] **T-341** Accessibility pass: labels, focus, keyboard nav, dialog semantics, contrast, semantic headings.
+- [x] **T-342** Responsive pass for landing + all core app pages (360/768/1280).
+- [x] **T-343** Performance pass: code-split routes, optimize images/assets, avoid unnecessary re-renders.
+- [x] **T-344** UX polish: consistent empty/loading/error states, toast messages, confirm destructive actions.
 
 ---
 
@@ -272,7 +272,7 @@
 - [ ] **T-443** Create/complete `docs/DATABASE.md` (ERD, constraints, indexes, migration workflow).
 - [ ] **T-444** Create/complete `docs/API.md` (endpoint catalog, auth requirements, request/response examples).
 - [ ] **T-445** Create/complete `docs/DEVELOPMENT.md` (local setup, test commands, coding conventions, troubleshooting).
-- [~] **T-446** Keep `docs/Tasks.md` and `docs/TaskStatus.md` current as implementation progresses. (Ongoing duty — reconciled through T-367.)
+- [~] **T-446** Keep `docs/Tasks.md` and `docs/TaskStatus.md` current as implementation progresses. (Ongoing duty — reconciled through T-344; Phase 3 complete.)
 
 ---
 

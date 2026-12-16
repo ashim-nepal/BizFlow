@@ -5,9 +5,11 @@ import {
   type QueryClient,
 } from "@tanstack/react-query";
 
+import { useMe } from "@/features/auth/hooks";
 import { useActiveOrganizationId } from "@/features/workspace/WorkspaceContext";
 import { api } from "@/lib/api";
 import type {
+  MembershipRole,
   MyDashboardSummary,
   ProjectMember,
   TaskDetail,
@@ -186,4 +188,174 @@ export function useMyDashboard() {
     },
     enabled: Boolean(orgId),
   });
+}
+
+// ---------------------------------------------------------------------------
+// Project management + paged list (T-323) and workspace role helpers.
+// Keys stay under the ["workflow"] prefix so the shared invalidation above
+// refreshes every project/task/dashboard slice after a mutation. The paged
+// list uses its own sub-key because `useMyProjects` (kept untouched for its
+// existing consumers) carries no filters/pagination.
+// ---------------------------------------------------------------------------
+
+export interface ProjectsPageParams {
+  q?: string;
+  status?: string;
+  customerId?: string;
+  includeArchived?: boolean;
+  page?: number;
+  pageSize?: number;
+  /** Pass false to skip the request entirely (e.g. demo fixture mode). */
+  enabled?: boolean;
+}
+
+export interface ProjectsPageResult {
+  items: UserProject[];
+  total: number;
+}
+
+export interface ProjectCreateInput {
+  name: string;
+  description?: string | null;
+  status?: string;
+  customer_id?: string | null;
+  start_date?: string | null;
+  due_date?: string | null;
+}
+
+/** Partial update — explicit nulls clear the customer link and dates. */
+export interface ProjectUpdateInput {
+  name?: string;
+  description?: string | null;
+  status?: string;
+  customer_id?: string | null;
+  start_date?: string | null;
+  due_date?: string | null;
+}
+
+export function useProjectsPage(params: ProjectsPageParams = {}) {
+  const orgId = useActiveOrganizationId();
+  const page = params.page ?? 1;
+  const pageSize = params.pageSize ?? 20;
+  return useQuery<ProjectsPageResult>({
+    queryKey: ["workflow", "projects-page", orgId ?? "", params] as const,
+    queryFn: async () => {
+      const { data, headers } = await api.get<UserProject[]>("/projects", {
+        params: {
+          q: params.q?.trim() ? params.q.trim() : undefined,
+          status: params.status || undefined,
+          customer_id: params.customerId || undefined,
+          include_archived: params.includeArchived ? true : undefined,
+          page,
+          page_size: pageSize,
+        },
+      });
+      const total = Number(headers["x-total-count"] ?? data.length);
+      return { items: data, total: Number.isFinite(total) ? total : data.length };
+    },
+    enabled: Boolean(orgId) && params.enabled !== false,
+    placeholderData: (prev) => prev,
+  });
+}
+
+export function useProject(id: string | null) {
+  const orgId = useActiveOrganizationId();
+  return useQuery({
+    queryKey: workflowKeys.project(orgId, id ?? ""),
+    queryFn: async () => {
+      const { data } = await api.get<UserProject>(`/projects/${id}`);
+      return data;
+    },
+    enabled: Boolean(orgId && id),
+  });
+}
+
+export function useCreateProject() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: ProjectCreateInput) => {
+      const { data } = await api.post<UserProject>("/projects", input);
+      return data;
+    },
+    onSuccess: () => invalidateWorkflow(qc),
+  });
+}
+
+export function useUpdateProject() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: { id: string; values: ProjectUpdateInput }) => {
+      const { data } = await api.patch<UserProject>(`/projects/${input.id}`, input.values);
+      return data;
+    },
+    onSuccess: () => invalidateWorkflow(qc),
+  });
+}
+
+export function useArchiveProject() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (projectId: string) => {
+      const { data } = await api.post<UserProject>(`/projects/${projectId}/archive`);
+      return data;
+    },
+    onSuccess: () => invalidateWorkflow(qc),
+  });
+}
+
+export function useUnarchiveProject() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (projectId: string) => {
+      const { data } = await api.post<UserProject>(`/projects/${projectId}/unarchive`);
+      return data;
+    },
+    onSuccess: () => invalidateWorkflow(qc),
+  });
+}
+
+/**
+ * Whole-workspace task list with an explicit limit (backend caps at 200).
+ * The project detail page filters this client-side by `project_id` because
+ * the tasks endpoint has no per-project scope. The limit rides along in the
+ * params key so it never collides with `useMyTasks` slices.
+ */
+export function useWorkspaceTasks(limit = 200) {
+  const orgId = useActiveOrganizationId();
+  return useQuery({
+    queryKey: [
+      "workflow",
+      "tasks",
+      orgId ?? "",
+      { scope: "workspace", limit },
+    ] as const,
+    queryFn: async () => {
+      const { data } = await api.get<UserTask[]>("/tasks", {
+        params: { scope: "workspace", limit },
+      });
+      return data;
+    },
+    enabled: Boolean(orgId),
+    placeholderData: (prev) => prev,
+  });
+}
+
+/**
+ * Current user's role in the active workspace (owner|admin|member) — the
+ * gate for project create/edit/archive and task reassignment controls.
+ * Derived from the auth context memberships, mirroring the backend
+ * `require_org_roles` check (superadmins bypass it platform-wide).
+ */
+export function useCurrentWorkspaceRole(): MembershipRole | null {
+  const orgId = useActiveOrganizationId();
+  const { data } = useMe();
+  if (!data || !orgId) return null;
+  return data.memberships.find((m) => m.organization_id === orgId)?.role ?? null;
+}
+
+export function useCanManageWorkspace(): boolean {
+  const { data } = useMe();
+  const role = useCurrentWorkspaceRole();
+  if (data?.user.platform_role === "superadmin") return true;
+  return role === "owner" || role === "admin";
 }

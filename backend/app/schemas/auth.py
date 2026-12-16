@@ -14,32 +14,37 @@ class _Base(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+class _In(BaseModel):
+    # Input models reject unknown keys (mass-assignment guard, T-260).
+    model_config = ConfigDict(extra="forbid")
+
+
 # --------------------------------------------------------------------------
 # Requests
 # --------------------------------------------------------------------------
 
 
-class RegisterIn(_Base):
+class RegisterIn(_In):
     email: EmailStr
     full_name: str = Field(min_length=2, max_length=255)
     password: str = Field(min_length=8, max_length=128)
 
 
-class LoginIn(_Base):
+class LoginIn(_In):
     email: EmailStr
     password: str = Field(min_length=1, max_length=128)
 
 
-class ForgotPasswordIn(_Base):
+class ForgotPasswordIn(_In):
     email: EmailStr
 
 
-class ResetPasswordIn(_Base):
+class ResetPasswordIn(_In):
     token: str = Field(min_length=20, max_length=256)
     new_password: str = Field(min_length=8, max_length=128)
 
 
-class PasswordChangeIn(_Base):
+class PasswordChangeIn(_In):
     current_password: str = Field(min_length=1, max_length=128)
     new_password: str = Field(min_length=8, max_length=128)
 

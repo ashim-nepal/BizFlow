@@ -1,16 +1,22 @@
-"""Organization + membership schemas (T-240 – T-242)."""
+"""Organization + membership schemas (T-240 – T-243)."""
 
 import uuid
 from datetime import datetime
+from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class _Base(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
-class OrganizationCreateIn(_Base):
+class _In(BaseModel):
+    # Input models reject unknown keys — mass-assignment guard (T-260).
+    model_config = ConfigDict(extra="forbid")
+
+
+class OrganizationCreateIn(_In):
     name: str = Field(min_length=2, max_length=255)
 
 
@@ -45,7 +51,20 @@ class MemberOut(_Base):
     created_at: datetime
 
 
-class MemberAddIn(_Base):
+class MemberAddIn(_In):
     email: str | None = Field(default=None, max_length=320)
     user_id: uuid.UUID | None = None
     role: str = Field(default="member", pattern="^(owner|admin|member)$")
+
+
+class MemberUpdateIn(_In):
+    """Role/status change for one membership (T-243)."""
+
+    role: Literal["owner", "admin", "member"] | None = None
+    status: Literal["active", "suspended", "removed"] | None = None
+
+    @model_validator(mode="after")
+    def _require_change(self):
+        if self.role is None and self.status is None:
+            raise ValueError("Provide a role and/or a status to update.")
+        return self

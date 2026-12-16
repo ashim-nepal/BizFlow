@@ -16,12 +16,17 @@ class _Base(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+class _In(BaseModel):
+    # Input models reject unknown keys (mass-assignment guard, T-260).
+    model_config = ConfigDict(extra="forbid")
+
+
 # --------------------------------------------------------------------------
 # Admins (existing T-221 – T-224 contract)
 # --------------------------------------------------------------------------
 
 
-class AdminCreateIn(_Base):
+class AdminCreateIn(_In):
     email: EmailStr
     full_name: str = Field(min_length=2, max_length=255)
 
@@ -37,7 +42,7 @@ class AdminOut(_Base):
     last_login_at: datetime | None = None
 
 
-class AdminUpdateIn(_Base):
+class AdminUpdateIn(_In):
     is_active: bool
 
 
@@ -66,7 +71,7 @@ class AdminDemoConfigOut(_Base):
     self_signup_mode: str
 
 
-class ProvisionUserIn(_Base):
+class ProvisionUserIn(_In):
     email: EmailStr
     full_name: str = Field(min_length=2, max_length=255)
     organization_id: uuid.UUID
@@ -118,7 +123,7 @@ class AdminUserDetailOut(AdminUserOut):
     active_sessions: int = 0
 
 
-class AdminUserCreateIn(_Base):
+class AdminUserCreateIn(_In):
     email: EmailStr
     full_name: str = Field(min_length=2, max_length=255)
     platform_role: PlatformRole = "user"
@@ -134,7 +139,7 @@ class AdminUserCreatedOut(_Base):
     membership_role: str | None = None
 
 
-class AdminUserUpdateIn(_Base):
+class AdminUserUpdateIn(_In):
     full_name: str | None = Field(default=None, min_length=2, max_length=255)
     platform_role: PlatformRole | None = None
     is_active: bool | None = None
@@ -234,7 +239,7 @@ class AdminOrgDetailOut(AdminOrgOut):
 # --------------------------------------------------------------------------
 
 
-class AdminDemoConfigUpdateIn(_Base):
+class AdminDemoConfigUpdateIn(_In):
     ttl_minutes: int | None = Field(default=None, ge=30, le=120)
     max_active: int | None = Field(default=None, ge=1, le=1000)
     apply_to_active: bool = False
@@ -255,7 +260,7 @@ class AdminDemoPurgeOut(_Base):
 # --------------------------------------------------------------------------
 
 
-class SuperadminPasswordChangeIn(_Base):
+class SuperadminPasswordChangeIn(_In):
     """Deliberate high-friction change: old password twice, new password thrice."""
 
     current_password: str = Field(min_length=1, max_length=128)

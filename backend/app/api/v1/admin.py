@@ -1274,7 +1274,8 @@ def list_activity(
 ) -> AdminActivityListOut:
     conditions = [AuditLog.created_at >= utcnow() - timedelta(days=days)]
     # Tenant scope (T-275): platform admins see activity inside their own
-    # workspaces plus everything they personally carried out.
+    # workspaces plus everything they personally carried out.  Members use
+    # the org-scoped feed at GET /activity instead (T-256).
     org_ids = actor_org_ids(db, actor)
     if org_ids is not None:
         if org_ids:

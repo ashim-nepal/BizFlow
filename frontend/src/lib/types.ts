@@ -517,8 +517,11 @@ export interface UserProject {
   name: string;
   description: string | null;
   status: string;
+  customer_id: string | null;
+  customer_name: string | null;
   start_date: string | null;
   due_date: string | null;
+  archived_at?: string | null;
   created_at: string;
   task_count: number;
   tasks_done: number;
@@ -614,7 +617,15 @@ export interface Customer {
   phone: string | null;
   company: string | null;
   notes: string | null;
+  archived_at?: string | null;
   created_at: string;
+}
+
+/** Customer detail (T-250) — list row + related counts. */
+export interface CustomerDetail extends Customer {
+  project_count: number;
+  invoice_count: number;
+  open_invoice_count: number;
 }
 
 export interface CustomerCreateInput {
@@ -765,4 +776,83 @@ export interface AdminCollections {
   by_org: OrgCollection[];
   by_project: ProjectCollection[];
   recent_payments: AdminRecentPayment[];
+}
+
+// ---------------------------------------------------------------------------
+// Members, invitations, activity, privacy (T-243-T-258 / Phase 3 pages)
+// ---------------------------------------------------------------------------
+
+export interface Invitation {
+  id: string;
+  email: string;
+  role: string;
+  status: "pending" | "accepted" | "revoked" | "expired";
+  invited_by_id: string | null;
+  invited_by_email: string | null;
+  created_at: string;
+  expires_at: string;
+  accepted_at: string | null;
+  revoked_at: string | null;
+}
+
+export interface InvitationCreateResult extends Invitation {
+  token: string;
+  invite_url: string;
+}
+
+export interface InvitationList {
+  items: Invitation[];
+  total: number;
+  page: number;
+  page_size: number;
+}
+
+export interface InvitationPreview {
+  organization_name: string;
+  email: string;
+  role: string;
+  status: string;
+  expires_at: string;
+  requires_registration: boolean;
+}
+
+export interface ActivityEntry {
+  id: string;
+  action: string;
+  actor_user_id: string | null;
+  actor_email: string | null;
+  actor_name: string | null;
+  organization_id: string | null;
+  organization_name: string | null;
+  target_type: string | null;
+  target_id: string | null;
+  created_at: string;
+  metadata: Record<string, unknown> | null;
+}
+
+export interface ActivityList {
+  items: ActivityEntry[];
+  total: number;
+  page: number;
+  page_size: number;
+}
+
+export interface ExportJob {
+  id: string;
+  scope: "user" | "organization";
+  status: string;
+  organization_id: string | null;
+  created_at: string;
+  expires_at: string | null;
+  download_url: string | null;
+}
+
+export interface ExportList {
+  items: ExportJob[];
+  total: number;
+}
+
+export interface AccountDeleteResult {
+  ok: boolean;
+  mode: "demo_purged" | "account_anonymized";
 }
