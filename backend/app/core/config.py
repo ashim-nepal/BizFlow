@@ -33,8 +33,8 @@ class Settings(BaseSettings):
     session_cookie_secure: bool = False
     session_cookie_samesite: Literal["lax", "strict", "none"] = "lax"
 
-    frontend_url: str = "https://biz-flow-one-steel.vercel.app"
-    cors_origins: str = "http://localhost:5173,https://biz-flow-one-steel.vercel.app"
+    frontend_url: str = "https://frontend.app"
+    cors_origins: str = "http://localhost:5173,https://frontend.app,https://biz-flow-one-steel.vercel.app"
 
     demo_mode_enabled: bool = True
     demo_account_ttl_minutes: int = Field(default=40, ge=5, le=1440)
