@@ -94,7 +94,9 @@ class InvoiceCreateIn(_In):
     # Initial status chosen at creation (T-360). Admin-only outcomes
     # (closed/incomplete) are deliberately not selectable here.
     status: Literal["draft", "sent", "overdue", "paid", "submitted"] = "draft"
-    # When created as paid, a full payment is recorded atomically (T-360).
+    # When created as paid or submitted, a full payment carrying the
+    # deposit transaction ID is recorded atomically — submitting always
+    # requires a verified money-received record.
     paid_reference: str | None = Field(default=None, max_length=128)
     paid_received_on: date | None = None
     paid_method: Literal["cash_deposit", "bank_transfer", "card", "cheque", "mobile_wallet", "other"] = (
@@ -103,8 +105,12 @@ class InvoiceCreateIn(_In):
 
     @model_validator(mode="after")
     def _paid_requires_txn(self):
-        if self.status == "paid" and not (self.paid_reference and self.paid_reference.strip()):
-            raise ValueError("Deposit transaction ID is required when creating a paid invoice.")
+        if self.status in ("paid", "submitted") and not (
+            self.paid_reference and self.paid_reference.strip()
+        ):
+            raise ValueError(
+                "Deposit transaction ID is required when creating a paid or submitted invoice."
+            )
         return self
 
 
@@ -152,6 +158,10 @@ class InvoiceOut(_Base):
     balance: Decimal = Decimal("0")
     notes: str | None = None
     created_by_email: str | None = None
+    created_by_name: str | None = None
+    completed_by_email: str | None = None
+    completed_by_name: str | None = None
+    completed_at: datetime | None = None
     created_at: datetime
     updated_at: datetime | None = None
 

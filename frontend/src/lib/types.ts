@@ -663,6 +663,10 @@ export interface Invoice {
   balance: string;
   notes: string | null;
   created_by_email: string | null;
+  created_by_name: string | null;
+  completed_by_email: string | null;
+  completed_by_name: string | null;
+  completed_at: string | null;
   created_at: string;
   updated_at: string | null;
 }

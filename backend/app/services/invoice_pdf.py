@@ -44,6 +44,14 @@ def _safe_filename(invoice_number: str) -> str:
     return f"Invoice-{cleaned or 'document'}.pdf"
 
 
+def _person(name: str | None, email: str | None) -> str:
+    if name and email:
+        return f"<b>{xml_escape(name)}</b><br/>{xml_escape(email)}"
+    if name or email:
+        return f"<b>{xml_escape(name or email)}</b>"
+    return "—"
+
+
 def build_invoice_pdf(
     *,
     invoice: Invoice,
@@ -54,6 +62,11 @@ def build_invoice_pdf(
     payments: list[tuple[Payment, str | None]],
     paid_total: Decimal,
     generated_at: datetime,
+    initiator_name: str | None = None,
+    initiator_email: str | None = None,
+    completed_by_name: str | None = None,
+    completed_by_email: str | None = None,
+    completed_at: datetime | None = None,
 ) -> tuple[bytes, str]:
     """Render one invoice; returns ``(pdf_bytes, filename)``."""
     from reportlab.lib import colors
@@ -186,6 +199,42 @@ def build_invoice_pdf(
         )
     )
     story.append(bill_to)
+    story.append(Spacer(1, 5 * mm))
+
+    # Initiator / marked complete by -------------------------------------
+    completed_text = _person(completed_by_name, completed_by_email)
+    if completed_by_name or completed_by_email:
+        if completed_at is not None:
+            completed_text += (
+                f'<br/><font size="8" color="#64748B">'
+                f"Marked on {completed_at.strftime('%Y-%m-%d')}</font>"
+            )
+    else:
+        completed_text = "<i>Not marked complete</i>"
+    initiator_details = Table(
+        [
+            [
+                Paragraph("<b>INITIATOR</b>", label),
+                Paragraph("<b>MARKED COMPLETE BY</b>", label),
+            ],
+            [
+                Paragraph(_person(initiator_name, initiator_email), body),
+                Paragraph(completed_text, body),
+            ],
+        ],
+        colWidths=[110 * mm, 68 * mm],
+    )
+    initiator_details.setStyle(
+        TableStyle(
+            [
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ("LINEBELOW", (0, 0), (-1, 0), 0.5, colors.HexColor("#E2E8F0")),
+                ("TOPPADDING", (0, 0), (-1, -1), 3),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+            ]
+        )
+    )
+    story.append(initiator_details)
     story.append(Spacer(1, 5 * mm))
 
     # Items -------------------------------------------------------------

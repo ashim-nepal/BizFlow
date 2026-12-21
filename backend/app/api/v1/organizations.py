@@ -408,7 +408,9 @@ def update_member(
       and may demote *themselves* to member;
     - the **last active owner** can never be demoted or deactivated —
       promote a second owner first (``422 LAST_OWNER``);
-    - superadmins bypass org-role gates like everywhere else.
+    - superadmins bypass org-role gates like everywhere else;
+    - platform ``admin`` accounts may view roles but never change them —
+      role changes are reserved for workspace owners/admins and superadmins.
     """
     membership = db.execute(
         select(Membership).where(
@@ -419,6 +421,12 @@ def update_member(
     target = db.get(User, user_id) if membership is not None else None
     if membership is None or target is None:
         raise NotFoundError("MEMBER_NOT_FOUND", "That member is not in this workspace.")
+
+    if org.user.platform_role == "admin" and "role" in payload.model_fields_set:
+        raise ForbiddenError(
+            "INSUFFICIENT_ROLE",
+            "Platform administrators cannot change member roles.",
+        )
 
     actor_role = "owner" if org.membership is None else org.membership.role
     is_self = membership.user_id == org.user.id
