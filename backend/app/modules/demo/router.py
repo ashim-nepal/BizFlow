@@ -77,7 +77,7 @@ def start_demo(
     response_model=DemoConfigOut,
     summary="Public demo capability probe",
 )
-@limiter.limit("30/minute")
+@limiter.limit("300/minute")
 def demo_config(request: Request, db: Session = Depends(get_db)) -> DemoConfigOut:
     """Used by landing/login to show or hide demo CTAs and to render the
     \"all spots taken — free in ~X min\" state (cached 30 s in-process)."""
