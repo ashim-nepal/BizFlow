@@ -43,9 +43,11 @@ from app.schemas.workflow import (
     ProjectCreateIn,
     ProjectMemberOut,
     ProjectOut,
+    ProjectStatusLogOut,
     ProjectUpdateIn,
     TaskCreateIn,
     TaskDetailOut,
+    TaskStatusLogOut,
     TaskUpdateIn,
     UnreadCountOut,
     UserNoticeOut,
@@ -53,6 +55,13 @@ from app.schemas.workflow import (
 )
 from app.services.audit import write_audit
 from app.services.notifications import notify_task_status_change
+from app.services.status_log import (
+    ARCHIVED,
+    log_project_status,
+    log_task_status,
+    project_logs_out,
+    task_logs_out,
+)
 from app.services.tenant import get_scoped
 
 router = APIRouter(tags=["workflow"])
@@ -346,6 +355,28 @@ def get_project(
     return _projects_out(db, [project], viewer_id=org.user.id)[0]
 
 
+@router.get(
+    "/projects/{project_id}/status-log",
+    response_model=list[ProjectStatusLogOut],
+    summary="Project status history (any workspace member; T-368)",
+)
+def get_project_status_log(
+    project_id: uuid.UUID,
+    org: OrgContext = Depends(get_active_org),
+    db: Session = Depends(get_db),
+) -> list[ProjectStatusLogOut]:
+    # Archived projects keep their history readable.
+    project = get_scoped(
+        db,
+        Project,
+        project_id,
+        org.organization.id,
+        error_code="PROJECT_NOT_FOUND",
+        message="That project was not found.",
+    )
+    return project_logs_out(db, project.id)
+
+
 def _resolve_customer(db: Session, organization_id: uuid.UUID, customer_id: uuid.UUID | None) -> Customer | None:
     """Same-org customer validation for project links (T-251)."""
     if customer_id is None:
@@ -399,6 +430,7 @@ def create_project(
     )
     db.add(project)
     db.flush()
+    log_project_status(db, project, None, project.status, org.user.id, note="Project created")
     write_audit(
         db,
         action="PROJECT_CREATED",
@@ -428,6 +460,7 @@ def update_project(
 ) -> ProjectOut:
     project = _require_project(db, org.organization.id, project_id)
     data = payload.model_dump(exclude_unset=True)
+    old_status = project.status
 
     if "customer_id" in data:
         _resolve_customer(db, org.organization.id, data["customer_id"])
@@ -441,6 +474,8 @@ def update_project(
     fields = sorted(data.keys())
     for key, value in data.items():
         setattr(project, key, value)
+    if project.status != old_status:
+        log_project_status(db, project, old_status, project.status, org.user.id)
     write_audit(
         db,
         action="PROJECT_UPDATED",
@@ -469,6 +504,7 @@ def archive_project(
 ) -> ProjectOut:
     project = _require_project(db, org.organization.id, project_id)
     project.archived_at = utcnow()
+    log_project_status(db, project, project.status, ARCHIVED, org.user.id, note="Project archived")
     write_audit(
         db,
         action="PROJECT_ARCHIVED",
@@ -505,6 +541,7 @@ def unarchive_project(
     )
     if project.archived_at is not None:
         project.archived_at = None
+        log_project_status(db, project, ARCHIVED, project.status, org.user.id, note="Project restored")
         write_audit(
             db,
             action="PROJECT_UNARCHIVED",
@@ -696,6 +733,20 @@ def get_task(
     return TaskDetailOut(**base.model_dump(), note_count=note_count)
 
 
+@router.get(
+    "/tasks/{task_id}/status-log",
+    response_model=list[TaskStatusLogOut],
+    summary="Task status history (any workspace member; T-368)",
+)
+def get_task_status_log(
+    task_id: uuid.UUID,
+    org: OrgContext = Depends(get_active_org),
+    db: Session = Depends(get_db),
+) -> list[TaskStatusLogOut]:
+    task = _require_task(db, org.organization.id, task_id)
+    return task_logs_out(db, task.id)
+
+
 @router.post("/tasks", response_model=UserTaskOut, status_code=status.HTTP_201_CREATED)
 @limiter.limit("120/minute")
 def create_task(
@@ -736,6 +787,7 @@ def create_task(
     )
     db.add(task)
     db.flush()
+    log_task_status(db, task, None, task.status, actor.id, note="Task created")
     write_audit(
         db,
         action="TASK_CREATED",
@@ -782,6 +834,8 @@ def update_task(
         task.completed_at = utcnow()
     if task.status != "done":
         task.completed_at = None
+    if task.status != old_status:
+        log_task_status(db, task, old_status, task.status, actor.id)
     write_audit(
         db,
         action="TASK_UPDATED",

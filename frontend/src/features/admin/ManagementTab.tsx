@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { BriefcaseBusiness, CalendarMinus, CalendarPlus, CheckSquare2, Pencil, Plus, UserPlus } from "lucide-react";
+import { BriefcaseBusiness, CalendarMinus, CalendarPlus, CheckSquare2, History, Pencil, Plus, UserPlus } from "lucide-react";
 
 import { Alert } from "@/components/ui/Alert";
 import { Badge } from "@/components/ui/Badge";
@@ -11,7 +11,8 @@ import { Input } from "@/components/ui/Input";
 import { Select } from "@/components/ui/Select";
 import { useToast } from "@/components/ui/toast-context";
 import { useMe } from "@/features/auth/hooks";
-import { useAdminOrgMembers, useAdminOrganizations, useAdminProjects, useAdminTasks, useAdminUsers, useAssignProjectMember, useCreateAdminProject, useCreateAdminTask, useDeleteAdminProject, useProjectMembers, useUpdateAdminProject, useUpdateAdminTask } from "@/features/admin/hooks";
+import { useAdminOrgMembers, useAdminOrganizations, useAdminProjectStatusLog, useAdminProjects, useAdminTaskStatusLog, useAdminTasks, useAdminUsers, useAssignProjectMember, useCreateAdminProject, useCreateAdminTask, useDeleteAdminProject, useProjectMembers, useUpdateAdminProject, useUpdateAdminTask } from "@/features/admin/hooks";
+import { StatusTimeline } from "@/features/workspace/StatusTimeline";
 import { addDays, daysBetween } from "@/lib/dates";
 import { errorMessage } from "@/lib/errors";
 import type { AdminProject, AdminTask } from "@/lib/types";
@@ -73,6 +74,17 @@ export function ManagementTab() {
   const [taskOpen, setTaskOpen] = useState(false);
   const [editProject, setEditProject] = useState<AdminProject | null>(null);
   const [editTask, setEditTask] = useState<AdminTask | null>(null);
+  // Status history (T-368): one shared dialog for projects and tasks.
+  const [historyTarget, setHistoryTarget] = useState<
+    { kind: "project" | "task"; id: string; name: string } | null
+  >(null);
+  const projectLog = useAdminProjectStatusLog(
+    historyTarget?.kind === "project" ? historyTarget.id : null,
+  );
+  const taskLog = useAdminTaskStatusLog(
+    historyTarget?.kind === "task" ? historyTarget.id : null,
+  );
+  const historyEntries = historyTarget?.kind === "project" ? projectLog : taskLog;
 
   const [projectName, setProjectName] = useState("");
   const [projectDesc, setProjectDesc] = useState("");
@@ -293,6 +305,7 @@ export function ManagementTab() {
                     </div>
                     <div className="mt-3 flex flex-wrap gap-2">
                       <Button size="sm" variant="outline" onClick={() => openEditProject(p)} icon={<Pencil className="size-3.5" />}>Edit</Button>
+                      <Button size="sm" variant="ghost" onClick={() => setHistoryTarget({ kind: "project", id: p.id, name: p.name })} icon={<History className="size-3.5" />}>History</Button>
                       {p.due_date && (
                         <>
                           <Button size="sm" variant="outline" onClick={() => void adjustProjectDue(p, 7)} loading={updateProject.isPending} disabled={updateProject.isPending} icon={<CalendarPlus className="size-3.5" />}>Extend +7d</Button>
@@ -324,6 +337,7 @@ export function ManagementTab() {
                       <div className="mt-3 flex flex-wrap gap-2">
                         <Button size="sm" variant="outline" onClick={() => onToggleProjectActive(p)} loading={updateProject.isPending} disabled={updateProject.isPending}>Enable</Button>
                         <Button size="sm" variant="outline" onClick={() => openEditProject(p)} icon={<Pencil className="size-3.5" />}>Edit</Button>
+                        <Button size="sm" variant="ghost" onClick={() => setHistoryTarget({ kind: "project", id: p.id, name: p.name })} icon={<History className="size-3.5" />}>History</Button>
                         {isSuperadmin && <Button size="sm" variant="danger" onClick={() => onDeleteProject(p)} loading={deleteProject.isPending}>Delete</Button>}
                       </div>
                     </li>
@@ -362,6 +376,7 @@ export function ManagementTab() {
                     {TASK_STATUSES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
                   </Select>
                   <Button size="sm" variant="outline" onClick={() => openEditTask(t)} icon={<Pencil className="size-3.5" />}>Edit</Button>
+                  <Button size="sm" variant="ghost" onClick={() => setHistoryTarget({ kind: "task", id: t.id, name: t.title })} icon={<History className="size-3.5" />}>History</Button>
                 </div>
               </li>
             ))}
@@ -436,6 +451,25 @@ export function ManagementTab() {
             <Input label="Deadline (due date)" type="date" value={taskDueDate} onChange={(e) => setTaskDueDate(e.target.value)} />
           </div>
         </div>
+      </Dialog>
+
+      {/* Status history (T-368) - shared for projects and tasks */}
+      <Dialog
+        open={historyTarget !== null}
+        onClose={() => setHistoryTarget(null)}
+        title={historyTarget ? `${historyTarget.name} - status history` : "Status history"}
+        description="Every status change with who made it and when."
+        footer={<Button variant="outline" onClick={() => setHistoryTarget(null)}>Close</Button>}
+      >
+        <StatusTimeline
+          entries={historyEntries.data ?? []}
+          loading={historyEntries.isLoading}
+          labels={
+            historyTarget?.kind === "project"
+              ? Object.fromEntries(PROJECT_STATUSES.map((s) => [s.value, s.label]))
+              : Object.fromEntries(TASK_STATUSES.map((s) => [s.value, s.label]))
+          }
+        />
       </Dialog>
     </div>
   );

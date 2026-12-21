@@ -332,6 +332,57 @@ def main() -> int:
     r = call(s, "GET", "/organizations/current/members", org=org1, params={"page_size": 500})
     check("member list page_size bounded", r.status_code == 422, f"{r.status_code}")
 
+    # ------------------------------------------------- project/task history
+    print("== status history (T-368) ==")
+    r = call(s, "GET", f"/projects/{project_id}/status-log", org=org1)
+    log = r.json() if r.status_code == 200 else []
+    check(
+        "project history records creation",
+        r.status_code == 200 and log and log[0]["from_status"] is None and log[0]["to_status"] == "planned",
+        f"{r.status_code} {r.text[:200]}",
+    )
+    check(
+        "project history records status change with actor",
+        any(
+            e["from_status"] == "planned"
+            and e["to_status"] == "in_progress"
+            and e["actor_email"] == settings.superadmin_email
+            for e in log
+        ),
+        str(log)[:300],
+    )
+    check(
+        "project history records archive + restore",
+        any(e["to_status"] == "archived" for e in log)
+        and any(e["from_status"] == "archived" for e in log),
+        str(log)[:300],
+    )
+
+    r = call(b, "GET", f"/projects/{project_id}/status-log", org=org1)
+    check("workspace member can read project history", r.status_code == 200, f"{r.status_code}")
+    r = call(b, "GET", f"/projects/{project_id}/status-log", org=personal_org)
+    check("foreign workspace cannot read project history", r.status_code == 404, f"{r.status_code}")
+
+    r = call(s, "POST", "/tasks", org=org1, json={"title": "Smoke history task"})
+    check("create task for history", r.status_code == 201, f"{r.status_code} {r.text[:200]}")
+    history_task_id = r.json()["id"]
+    r = call(s, "PATCH", f"/tasks/{history_task_id}", org=org1, json={"status": "in_progress"})
+    check("move task status", r.status_code == 200, f"{r.status_code} {r.text[:200]}")
+    r = call(s, "GET", f"/tasks/{history_task_id}/status-log", org=org1)
+    task_log = r.json() if r.status_code == 200 else []
+    check(
+        "task history records creation + move with actor",
+        r.status_code == 200
+        and len(task_log) == 2
+        and task_log[0]["to_status"] == "todo"
+        and task_log[1]["from_status"] == "todo"
+        and task_log[1]["to_status"] == "in_progress"
+        and task_log[1]["actor_email"] == settings.superadmin_email,
+        f"{r.status_code} {str(task_log)[:300]}",
+    )
+    r = call(b, "GET", f"/tasks/{history_task_id}/status-log", org=org1)
+    check("workspace member can read task history", r.status_code == 200, f"{r.status_code}")
+
     # ------------------------------------------------------- invoice PDF
     print("== invoice PDF (T-255) ==")
     r = call(
