@@ -177,6 +177,26 @@ def _sync_overdue(db: Session, invoice: Invoice) -> bool:
     return False
 
 
+def _completion_info(
+    db: Session, invoice_id: uuid.UUID
+) -> tuple[str | None, str | None, datetime | None]:
+    """(full_name, email, closed_at) of the admin who marked the invoice
+    complete (status → closed); all ``None`` when it was never closed."""
+    row = db.execute(
+        select(User.full_name, User.email, InvoiceStatusLog.created_at)
+        .join(User, User.id == InvoiceStatusLog.actor_user_id, isouter=True)
+        .where(
+            InvoiceStatusLog.invoice_id == invoice_id,
+            InvoiceStatusLog.to_status == "closed",
+        )
+        .order_by(InvoiceStatusLog.created_at.desc())
+        .limit(1)
+    ).first()
+    if row is None:
+        return None, None, None
+    return row[0], row[1], row[2]
+
+
 def _invoice_out(
     db: Session,
     invoice: Invoice,
@@ -186,6 +206,7 @@ def _invoice_out(
     paid = _paid_total(db, invoice.id)
     total = _money(invoice.total)
     creator = db.get(User, invoice.created_by) if invoice.created_by else None
+    completed_name, completed_email, completed_at = _completion_info(db, invoice.id)
     return InvoiceOut(
         id=invoice.id,
         organization_id=invoice.organization_id,
@@ -204,6 +225,10 @@ def _invoice_out(
         balance=_money(total - paid),
         notes=invoice.notes,
         created_by_email=creator.email if creator else None,
+        created_by_name=creator.full_name if creator else None,
+        completed_by_email=completed_email,
+        completed_by_name=completed_name,
+        completed_at=completed_at,
         created_at=invoice.created_at,
         updated_at=invoice.updated_at,
     )
@@ -640,11 +665,12 @@ def create_invoice(
     _log_status(db, invoice, None, "draft", org.user.id, note="invoice created")
     if payload.status != "draft":
         note = f"created as {payload.status}"
-        if payload.status == "paid":
-            note = f"created as paid (txn {(payload.paid_reference or '').strip()})"
+        if payload.status in ("paid", "submitted"):
+            note = f"created as {payload.status} (txn {(payload.paid_reference or '').strip()})"
         _log_status(db, invoice, "draft", payload.status, org.user.id, note=note)
-    if payload.status == "paid":
-        # Atomic full payment so paid invoices always reconcile (T-360).
+    if payload.status in ("paid", "submitted"):
+        # Atomic full payment so paid/submitted invoices always reconcile
+        # (T-360) and every submission carries a deposit transaction ID.
         db.add(
             Payment(
                 organization_id=org_id,
@@ -654,7 +680,7 @@ def create_invoice(
                 method=payload.paid_method,
                 reference=(payload.paid_reference or "").strip(),
                 received_on=payload.paid_received_on or date.today(),
-                notes="recorded at invoice creation (paid)",
+                notes=f"recorded at invoice creation ({payload.status})",
                 created_by=org.user.id,
             )
         )
@@ -725,6 +751,48 @@ def get_invoice(
     )
 
 
+def _invoice_pdf_response(
+    db: Session, invoice: Invoice, organization: Organization
+) -> Response:
+    """Shared PDF build: sync overdue, gather rows, render in-memory attachment."""
+    if _sync_overdue(db, invoice):
+        db.commit()
+        db.refresh(invoice)
+    customer = db.get(Customer, invoice.customer_id)
+    project = db.get(Project, invoice.project_id) if invoice.project_id else None
+    payment_rows = db.execute(
+        select(Payment, User.email)
+        .join(User, User.id == Payment.created_by, isouter=True)
+        .where(Payment.invoice_id == invoice.id)
+        .order_by(Payment.received_on.asc(), Payment.created_at.asc())
+    ).all()
+    creator = db.get(User, invoice.created_by) if invoice.created_by else None
+    completed_name, completed_email, completed_at = _completion_info(db, invoice.id)
+    content, filename = build_invoice_pdf(
+        invoice=invoice,
+        organization=organization,
+        customer=customer,
+        project=project,
+        items=list(invoice.items),
+        payments=[(payment, email) for payment, email in payment_rows],
+        paid_total=_paid_total(db, invoice.id),
+        generated_at=datetime.now(timezone.utc),
+        initiator_name=creator.full_name if creator else None,
+        initiator_email=creator.email if creator else None,
+        completed_by_name=completed_name,
+        completed_by_email=completed_email,
+        completed_at=completed_at,
+    )
+    return Response(
+        content=content,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "X-Invoice-Number": invoice.invoice_number,
+        },
+    )
+
+
 @router.get(
     "/invoices/{invoice_id}/pdf",
     summary="Download the invoice as a PDF (T-255)",
@@ -738,35 +806,7 @@ def download_invoice_pdf(
 ) -> Response:
     """Org-scoped invoice PDF — ReportLab, in-memory, attachment download."""
     invoice = _require_invoice(db, org.organization.id, invoice_id)
-    if _sync_overdue(db, invoice):
-        db.commit()
-        db.refresh(invoice)
-    customer = db.get(Customer, invoice.customer_id)
-    project = db.get(Project, invoice.project_id) if invoice.project_id else None
-    payment_rows = db.execute(
-        select(Payment, User.email)
-        .join(User, User.id == Payment.created_by, isouter=True)
-        .where(Payment.invoice_id == invoice.id)
-        .order_by(Payment.received_on.asc(), Payment.created_at.asc())
-    ).all()
-    content, filename = build_invoice_pdf(
-        invoice=invoice,
-        organization=org.organization,
-        customer=customer,
-        project=project,
-        items=list(invoice.items),
-        payments=[(payment, email) for payment, email in payment_rows],
-        paid_total=_paid_total(db, invoice.id),
-        generated_at=datetime.now(timezone.utc),
-    )
-    return Response(
-        content=content,
-        media_type="application/pdf",
-        headers={
-            "Content-Disposition": f'attachment; filename="{filename}"',
-            "X-Invoice-Number": invoice.invoice_number,
-        },
-    )
+    return _invoice_pdf_response(db, invoice, org.organization)
 
 
 @router.patch("/invoices/{invoice_id}", response_model=InvoiceOut)
@@ -814,6 +854,23 @@ def update_invoice(
         }
         if current not in allowed_from.get(target, ()):
             raise ValidationAppError(f"Cannot move a {current} invoice to {target}.")
+        if target == "submitted":
+            # Money received must be recorded (with its transaction ID)
+            # before the invoice goes to the admin for final verification.
+            has_txn = db.execute(
+                select(Payment.id)
+                .where(
+                    Payment.invoice_id == invoice.id,
+                    Payment.reference.is_not(None),
+                    Payment.reference != "",
+                )
+                .limit(1)
+            ).first()
+            if has_txn is None:
+                raise ValidationAppError(
+                    "Record the money received (deposit with its transaction ID) "
+                    "before marking this invoice complete."
+                )
         invoice.status = target
         _log_status(db, invoice, current, target, org.user.id)
 
@@ -1283,6 +1340,28 @@ def admin_get_invoice(
         payments=[_payment_out(db, p) for p in payments],
         status_log=_status_log_out(db, _invoice_logs(db, invoice.id)),
     )
+
+
+@router.get(
+    "/admin/billing/invoices/{invoice_id}/pdf",
+    summary="Download an invoice as a PDF (admin portal)",
+)
+@limiter.limit("30/minute")
+def admin_download_invoice_pdf(
+    invoice_id: uuid.UUID,
+    request: Request,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_platform_admin),
+) -> Response:
+    """Platform-admin invoice PDF — same render, scoped to the admin's billing scope."""
+    invoice = db.get(Invoice, invoice_id)
+    if invoice is None:
+        raise NotFoundError("Invoice not found.")
+    _require_billing_scope(db, actor, invoice.organization_id)
+    organization = db.get(Organization, invoice.organization_id)
+    if organization is None:
+        raise NotFoundError("Invoice not found.")
+    return _invoice_pdf_response(db, invoice, organization)
 
 
 @router.patch("/admin/billing/invoices/{invoice_id}", response_model=AdminInvoiceOut)

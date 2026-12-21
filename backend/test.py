@@ -16,6 +16,7 @@ import uuid as uuid_module
 from datetime import timedelta
 
 from fastapi.testclient import TestClient
+from sqlalchemy import delete
 
 from app.core.config import settings
 from app.core.database import SessionLocal
@@ -412,6 +413,85 @@ def main() -> int:
         f"{r.status_code} ct={r.headers.get('content-type')} body={r.content[:60]!r}",
     )
 
+    r = call(s, "GET", f"/admin/billing/invoices/{invoice_id}/pdf")
+    check(
+        "admin portal invoice PDF downloads",
+        r.status_code == 200
+        and r.content.startswith(b"%PDF")
+        and "application/pdf" in r.headers.get("content-type", "")
+        and "attachment" in r.headers.get("content-disposition", ""),
+        f"{r.status_code} ct={r.headers.get('content-type')} body={r.content[:60]!r}",
+    )
+
+    # ------------------------------------- mark complete requires deposit txn id
+    print("== mark complete gated on deposit txn id (T-357) ==")
+    r = call(s, "PATCH", f"/invoices/{invoice_id}", org=org1, json={"status": "submitted"})
+    check(
+        "submit without payment rejected",
+        r.status_code == 422 and "transaction ID" in r.text,
+        f"{r.status_code} {r.text[:250]}",
+    )
+
+    r = call(
+        s,
+        "POST",
+        f"/invoices/{invoice_id}/payments",
+        org=org1,
+        json={"amount": "51.00", "reference": "TRX-SMOKE-GATE"},
+    )
+    check("record payment with txn id", r.status_code == 201, f"{r.status_code} {r.text[:250]}")
+
+    r = call(s, "PATCH", f"/invoices/{invoice_id}", org=org1, json={"status": "submitted"})
+    check(
+        "submit after payment accepted",
+        r.status_code == 200 and r.json()["status"] == "submitted",
+        f"{r.status_code} {r.text[:250]}",
+    )
+
+    r = call(
+        s,
+        "POST",
+        "/invoices",
+        org=org1,
+        json={
+            "customer_id": customer_id,
+            "status": "submitted",
+            "items": [{"description": "Gate item", "quantity": "1", "unit_price": "5.00"}],
+        },
+    )
+    check(
+        "create submitted without txn rejected",
+        r.status_code == 422 and "transaction ID" in r.text,
+        f"{r.status_code} {r.text[:250]}",
+    )
+
+    r = call(
+        s,
+        "POST",
+        "/invoices",
+        org=org1,
+        json={
+            "customer_id": customer_id,
+            "status": "submitted",
+            "paid_reference": "TRX-CREATE-SUB",
+            "items": [{"description": "Gate item", "quantity": "1", "unit_price": "5.00"}],
+        },
+    )
+    check(
+        "create submitted with txn ok",
+        r.status_code == 201 and r.json()["status"] == "submitted",
+        f"{r.status_code} {r.text[:250]}",
+    )
+    sub_id = r.json()["id"]
+    r = call(s, "GET", f"/invoices/{sub_id}", org=org1)
+    check(
+        "submitted invoice carries the deposit record",
+        r.status_code == 200
+        and len(r.json()["payments"]) == 1
+        and r.json()["payments"][0]["reference"] == "TRX-CREATE-SUB",
+        f"{r.status_code} {r.text[:250]}",
+    )
+
     # -------------------------------------------------- activity (T-256)
     print("== activity feed (T-256) ==")
     r = call(s, "GET", "/activity", params={"days": 1})
@@ -593,6 +673,13 @@ def main() -> int:
             continue
         r = call(s, "DELETE", f"/admin/organizations/{oid}")
         check(f"delete {label}", r.status_code == 200, f"{r.status_code} {r.text[:200]}")
+
+    # The account-deletion check anonymizes (leaves a "Deleted user" stub);
+    # remove this run's temporary member so stubs don't pile up in `users`.
+    with SessionLocal() as db:
+        removed = db.execute(delete(User).where(User.id == b_user_id)).rowcount
+        db.commit()
+    check("temporary member account cleaned up", removed == 1, f"removed={removed}")
 
     print()
     print(f"passed={len(passed)} failed={len(failed)}")

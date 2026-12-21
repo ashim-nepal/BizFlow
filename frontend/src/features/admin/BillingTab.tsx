@@ -5,6 +5,7 @@ import {
   Banknote,
   CheckCircle2,
   CircleDollarSign,
+  FileDown,
   RotateCcw,
   RotateCw,
   Trash2,
@@ -33,6 +34,7 @@ import {
   useUpdateAdminInvoice,
 } from "@/features/admin/hooks";
 import { useMe } from "@/features/auth/hooks";
+import { downloadFile } from "@/lib/download";
 import { errorMessage } from "@/lib/errors";
 import { paymentMethodLabel } from "@/lib/paymentMethods";
 
@@ -143,6 +145,24 @@ function AdminInvoiceDetailDialog({
     }
   };
 
+  // Invoice PDF download (T-255): protected blob fetch via the API client.
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
+  const onDownloadPdf = async () => {
+    if (!invoice) return;
+    setDownloadingPdf(true);
+    try {
+      const filename = await downloadFile(
+        `/admin/billing/invoices/${invoice.id}/pdf`,
+        `${invoice.invoice_number}.pdf`,
+      );
+      toast.success(`Downloaded ${filename}`);
+    } catch (e) {
+      toast.error(errorMessage(e));
+    } finally {
+      setDownloadingPdf(false);
+    }
+  };
+
   const decisionCopy = {
     closed: {
       title: "Close this invoice?",
@@ -185,7 +205,12 @@ function AdminInvoiceDetailDialog({
               invoice.organization_name,
               invoice.customer_name ?? "Customer",
               invoice.project_name ? `Project: ${invoice.project_name}` : null,
-              invoice.created_by_email ? `created by ${invoice.created_by_email}` : null,
+              invoice.created_by_name || invoice.created_by_email
+                ? `created by ${invoice.created_by_name ?? invoice.created_by_email}`
+                : null,
+              invoice.completed_by_name || invoice.completed_by_email
+                ? `marked complete by ${invoice.completed_by_name ?? invoice.completed_by_email}`
+                : null,
             ]
               .filter(Boolean)
               .join(" · ")
@@ -197,6 +222,14 @@ function AdminInvoiceDetailDialog({
           <>
             <Button variant="outline" onClick={onClose}>
               Close
+            </Button>
+            <Button
+              variant="outline"
+              onClick={() => void onDownloadPdf()}
+              loading={downloadingPdf}
+              icon={<FileDown className="size-4" aria-hidden />}
+            >
+              Download PDF
             </Button>
             {invoice.status === "submitted" && (
               <>
@@ -269,7 +302,11 @@ function AdminInvoiceDetailDialog({
             </Alert>
           )}
           {invoice.status === "closed" && (
-            <Alert variant="success">Closed — finalized. The full record stays visible here.</Alert>
+            <Alert variant="success">
+              {invoice.completed_by_name || invoice.completed_by_email
+                ? `Marked complete by ${invoice.completed_by_name ?? invoice.completed_by_email} — finalized. The full record stays visible here.`
+                : "Closed — finalized. The full record stays visible here."}
+            </Alert>
           )}
           {invoice.status === "incomplete" && (
             <Alert variant="error">
@@ -767,7 +804,7 @@ export function BillingTab() {
                       </span>
                     </span>
                     <span className="mt-0.5 block text-xs text-slate-500">
-                      created by {invoice.created_by_email ?? "—"} · {relativeTime(invoice.created_at)}
+                      created by {invoice.created_by_name ?? invoice.created_by_email ?? "—"} · {relativeTime(invoice.created_at)}
                       {invoice.due_date && (
                         <>
                           {" · "}

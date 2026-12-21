@@ -282,8 +282,11 @@ export function TeamPage() {
     [me.data, orgId],
   );
   const isSuperadmin = me.data?.user.platform_role === "superadmin";
+  const isPlatformAdmin = me.data?.user.platform_role === "admin";
   const myRole = myMembership?.role ?? (isSuperadmin ? "superadmin" : "member");
   const canManage = !isDemo && (myRole === "owner" || myRole === "admin" || isSuperadmin);
+  // Platform admins can view roles but never change them (superadmin/owner power only).
+  const canChangeRoles = canManage && !isPlatformAdmin;
   const myUserId = me.data?.user.id ?? null;
 
   const members = useOrgMembers({ page: memberPage, pageSize: PAGE_SIZE });
@@ -484,7 +487,7 @@ export function TeamPage() {
                             </div>
                           </td>
                           <td className="px-4 py-3">
-                            {canManage && !isSelf && !isOwnerRow && member.status !== "removed" ? (
+                            {canChangeRoles && !isSelf && !isOwnerRow && member.status !== "removed" ? (
                               <Select
                                 label=""
                                 value={member.role === "admin" ? "admin" : "member"}

@@ -68,7 +68,8 @@ const STATUS_HINTS: Record<string, string> = {
   sent: "Pending — issued to the customer; payments can be recorded.",
   overdue: "Already past its due date — shown red everywhere until resolved.",
   paid: "Records a full payment now (deposit transaction ID required).",
-  submitted: "Complete & locked immediately — sent for admin verification.",
+  submitted:
+    "Complete & locked — requires the deposit transaction ID; sent for admin verification.",
 };
 
 function money(value: string | number | null | undefined): string {
@@ -148,7 +149,7 @@ function CreateInvoiceDialog({ open, onClose }: { open: boolean; onClose: () => 
     (useNewCustomer ? newName.trim().length >= 2 : Boolean(customerId)) &&
     validItems.length > 0 &&
     validItems.length === items.length &&
-    (status !== "paid" || paidReference.trim().length > 0);
+    (status !== "paid" && status !== "submitted" ? true : paidReference.trim().length > 0);
 
   const reset = () => {
     setUseNewCustomer(false);
@@ -183,7 +184,7 @@ function CreateInvoiceDialog({ open, onClose }: { open: boolean; onClose: () => 
         project_id: projectId || undefined,
         invoice_number: invoiceNumber.trim() || undefined,
         status,
-        ...(status === "paid"
+        ...(status === "paid" || status === "submitted"
           ? {
               paid_reference: paidReference.trim(),
               paid_received_on: paidReceivedOn || undefined,
@@ -305,14 +306,18 @@ function CreateInvoiceDialog({ open, onClose }: { open: boolean; onClose: () => 
           <option value="paid">Paid</option>
           <option value="submitted">Complete (submit for admin)</option>
         </Select>
-        {status === "paid" && (
+        {(status === "paid" || status === "submitted") && (
           <div className="grid gap-3 sm:grid-cols-3">
             <Input
               label="Deposit / Transaction ID"
               value={paidReference}
               onChange={(e) => setPaidReference(e.target.value)}
               placeholder="TRX / UPI ref / cheque no."
-              hint="Required — recorded as the full payment"
+              hint={
+                status === "paid"
+                  ? "Required — recorded as the full payment"
+                  : "Required — the money received must be recorded before submitting"
+              }
             />
             <Input
               label="Received on"
@@ -564,6 +569,11 @@ function InvoiceDetailDialog({
       invoice.status === "overdue" ||
       invoice.status === "paid" ||
       invoice.status === "incomplete");
+  // Marking complete is only allowed once the money received is recorded
+  // with its transaction ID — only then does it go to admin verification.
+  const hasDepositTxn = Boolean(
+    invoice?.payments.some((p) => p.reference && p.reference.trim()),
+  );
   const canVoid =
     invoice &&
     (invoice.status === "draft" ||
@@ -583,7 +593,9 @@ function InvoiceDetailDialog({
               invoice.customer_name ?? "Customer",
               invoice.project_name ? `Project: ${invoice.project_name}` : null,
               `issued ${fmtDate(invoice.issue_date)}`,
-              invoice.created_by_email ? `created by ${invoice.created_by_email}` : null,
+              invoice.created_by_name || invoice.created_by_email
+                ? `created by ${invoice.created_by_name ?? invoice.created_by_email}`
+                : null,
             ]
               .filter(Boolean)
               .join(" · ")
@@ -616,6 +628,7 @@ function InvoiceDetailDialog({
             {canSubmit && (
               <Button
                 onClick={() => setConfirmStep(1)}
+                disabled={!hasDepositTxn}
                 icon={<CheckCircle2 className="size-4" aria-hidden />}
               >
                 Mark complete
@@ -664,7 +677,9 @@ function InvoiceDetailDialog({
             <Alert variant="success">
               <span className="flex items-center gap-2">
                 <CheckCircle2 className="size-4 shrink-0" aria-hidden />
-                Closed by an admin — this invoice is finalized.
+                {invoice.completed_by_name || invoice.completed_by_email
+                  ? `Marked complete by ${invoice.completed_by_name ?? invoice.completed_by_email} — this invoice is finalized.`
+                  : "Closed by an admin — this invoice is finalized."}
               </span>
             </Alert>
           )}
@@ -672,6 +687,12 @@ function InvoiceDetailDialog({
             <Alert variant="error">
               Returned incomplete by an admin — fix the details (see status history) and mark it
               complete again.
+            </Alert>
+          )}
+          {canSubmit && !hasDepositTxn && (
+            <Alert variant="warning" title="Deposit transaction ID required">
+              The money received must be recorded with its transaction ID before this invoice can
+              be marked complete — only then is it sent to an admin for final verification.
             </Alert>
           )}
 
