@@ -11,7 +11,7 @@
 - **In progress:** 3
 - **Remaining:** 28
 - **Blocked:** 0
-- **Maintenance:** 2026-12-21 — normalized `backend/requirements.txt` to plain UTF-8 (removed the UTF-8 BOM from the first line; all 53 requirement lines unchanged); raised `GET /auth/demo-config` rate limit from 30/minute to 300/minute (frontend polls every 45s + focus refetches, so 30/minute caused 429 spam).
+- **Maintenance:** 2026-12-21 — normalized `backend/requirements.txt` to plain UTF-8 (removed the UTF-8 BOM from the first line; all 53 requirement lines unchanged); raised `GET /auth/demo-config` rate limit from 30/minute to 300/minute (frontend polls every 45s + focus refetches, so 30/minute caused 429 spam); CORS default origins now include the hosted frontend domain \https://biz-flow-one-steel.vercel.app\.
 
 ## 2026-12-16 - Project & task status history (T-368)
 
