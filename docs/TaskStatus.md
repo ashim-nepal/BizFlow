@@ -11,6 +11,7 @@
 - **In progress:** 3
 - **Remaining:** 28
 - **Blocked:** 0
+- **Maintenance:** 2026-12-21 — normalized `backend/requirements.txt` to plain UTF-8 (removed the UTF-8 BOM from the first line; all 53 requirement lines unchanged).
 
 ## 2026-12-16 - Project & task status history (T-368)
 
