@@ -30,8 +30,11 @@ class Settings(BaseSettings):
     secret_key: str = "change-me-in-development-only-please"
     session_cookie_name: str = "bizflow_session"
     session_ttl_seconds: int = Field(default=3600, ge=300)
-    session_cookie_secure: bool = False
-    session_cookie_samesite: Literal["lax", "strict", "none"] = "lax"
+    # Secure + SameSite=None required for cross-origin frontend/backend
+    # (e.g. Vercel frontend -> separate API host). Browsers allow Secure
+    # cookies on localhost, so this is safe for local dev too.
+    session_cookie_secure: bool = True
+    session_cookie_samesite: Literal["lax", "strict", "none"] = "none"
 
     frontend_url: str = "https://biz-flow-qm5y.vercel.app"
     cors_origins: str = "http://localhost:5173,https://biz-flow-qm5y.vercel.app,https://biz-flow-one-steel.vercel.app"
@@ -65,6 +68,12 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_production_settings(self) -> "Settings":
+        # Browsers reject SameSite=None cookies unless Secure is set.
+        # Auto-correct the broken combination so cross-origin deployments
+        # don't silently lose the CSRF/session cookie.
+        if self.session_cookie_samesite == "none" and not self.session_cookie_secure:
+            self.session_cookie_secure = True
+
         if self.app_env == "production":
             if not self.secret_key or self.secret_key == "change-me-in-development-only-please":
                 raise ValueError("SECRET_KEY must be set to a strong value in production")
